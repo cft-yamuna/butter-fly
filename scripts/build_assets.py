@@ -44,7 +44,7 @@ for folder, title, prefix in CATEGORIES:
         item_id = f"{prefix}-{index:02d}"
         destination = OUT / f"{item_id}.webp"
         export(source, destination)
-        items.append({"id": item_id, "name": f"Butterfly {index:02d}", "code": "", "category": prefix, "image": f"assets/butterflies/{destination.name}", "featured": False})
+        items.append({"id": item_id, "name": None, "code": "", "category": prefix, "image": f"assets/butterflies/{destination.name}", "featured": False})
 
 (ROOT / "public" / "assets" / "manifest.json").write_text(json.dumps(items, indent=2), encoding="utf-8")
 print(f"Prepared {len(items)} butterfly images")

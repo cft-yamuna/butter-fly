@@ -9,26 +9,39 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
   useEffect(() => {
     const canvas = canvasRef.current;
     const scene = sceneRef.current;
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d', { alpha: false });
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const touches = new Map();
     let width = 0;
     let height = 0;
+    let visualScale = 1;
     let frame;
     let lastFrame = 0;
-    const flyers = butterflies.filter((_, index) => index % 4 === 0).slice(0, 35).map((item, index) => {
+    const shuffled = [...butterflies];
+    for (let index = shuffled.length - 1; index > 0; index--) {
+      const other = Math.floor(Math.random() * (index + 1));
+      [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
+    }
+    const columns = Math.ceil(Math.sqrt(shuffled.length * window.innerWidth / window.innerHeight));
+    const rows = Math.ceil(shuffled.length / columns);
+    const flyers = shuffled.map((item, index) => {
       const image = new Image();
       image.src = item.image;
       return {
+        id: item.id,
         image,
-        x: Math.random() * 1.15,
-        y: Math.random() * 1.1,
-        size: (index % 8 === 0 ? 125 : 52) + Math.random() * 90,
-        vx: (.004 + Math.random() * .009) * (index % 2 ? 1 : -1),
-        vy: (Math.random() - .5) * .006,
+        x: (index % columns + .05 + Math.random() * .9) / columns,
+        y: (Math.floor(index / columns) + .05 + Math.random() * .9) / rows,
+        size: 95 + Math.random() * 95 + (index % 13 === 0 ? 45 : 0),
+        angle: Math.random() * Math.PI * 2,
+        driftSpeed: 16 + Math.random() * 28,
+        turnBias: (Math.random() - .5) * .32,
+        turnRate: .35 + Math.random() * .8,
+        turnStrength: .16 + Math.random() * .28,
         phase: Math.random() * Math.PI * 2,
         speed: 1.8 + Math.random() * 1.8,
         tilt: (Math.random() - .5) * .35,
+        opacity: .82 + Math.random() * .18,
         ix: 0,
         iy: 0,
         dragging: false,
@@ -40,6 +53,7 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
       width = window.innerWidth;
       height = window.innerHeight;
+      visualScale = Math.sqrt(width * height / (1920 * 1080));
       canvas.width = Math.round(width * pixelRatio);
       canvas.height = Math.round(height * pixelRatio);
       ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
@@ -51,8 +65,9 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
         const dx = flyer.x * width - x;
         const dy = flyer.y * height - y;
         const distance = Math.hypot(dx, dy);
-        if (distance > 280) continue;
-        const impulse = force * (1 - distance / 280);
+        const radius = Math.max(120, 280 * visualScale);
+        if (distance > radius) continue;
+        const impulse = force * visualScale * (1 - distance / radius);
         const safeDistance = Math.max(distance, 1);
         flyer.ix = Math.max(-.15, Math.min(.15, flyer.ix + dx / safeDistance * impulse / width));
         flyer.iy = Math.max(-.15, Math.min(.15, flyer.iy + dy / safeDistance * impulse / height));
@@ -65,7 +80,7 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       let best = Infinity;
       for (const flyer of flyers) {
         if (flyer.dragging || !flyer.image.complete || !flyer.image.naturalWidth) continue;
-        const radius = Math.max(flyer.size * .55, 58);
+        const radius = Math.max(flyer.size * visualScale * .55, 30);
         const distance = Math.hypot(flyer.x * width - x, flyer.y * height - y) / radius;
         if (distance < 1.25 && distance < best) {
           chosen = flyer;
@@ -80,30 +95,36 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       const elapsed = Math.min((time - lastFrame) / 1000 || 0, .05);
       lastFrame = time;
       if (activeRef.current) {
-        ctx.clearRect(0, 0, width, height);
+        ctx.fillStyle = '#000';
+        ctx.fillRect(0, 0, width, height);
         for (const flyer of flyers) {
           const image = flyer.image;
           if (!image.complete || !image.naturalWidth) continue;
           if (!reducedMotion.matches && !flyer.dragging) {
-            flyer.x += (flyer.vx + flyer.ix) * elapsed;
-            flyer.y += (flyer.vy + flyer.iy) * elapsed;
+            flyer.angle += (flyer.turnBias + Math.sin(seconds * flyer.turnRate + flyer.phase) * flyer.turnStrength) * elapsed;
+            flyer.x += (Math.cos(flyer.angle) * flyer.driftSpeed * visualScale / width + flyer.ix) * elapsed;
+            flyer.y += (Math.sin(flyer.angle) * flyer.driftSpeed * visualScale / height + flyer.iy) * elapsed;
             const decay = Math.exp(-2.6 * elapsed);
             flyer.ix *= decay;
             flyer.iy *= decay;
-            if (flyer.x > 1.15) flyer.x = -.15;
-            if (flyer.x < -.15) flyer.x = 1.15;
-            if (flyer.y > 1.15) flyer.y = -.15;
-            if (flyer.y < -.15) flyer.y = 1.15;
+            if (flyer.x > 1.04 || flyer.x < -.04) {
+              flyer.x = Math.max(-.04, Math.min(1.04, flyer.x));
+              flyer.angle = Math.PI - flyer.angle;
+            }
+            if (flyer.y > 1.06 || flyer.y < -.06) {
+              flyer.y = Math.max(-.06, Math.min(1.06, flyer.y));
+              flyer.angle = -flyer.angle;
+            }
           }
           const ratio = image.naturalHeight / image.naturalWidth;
           const excited = time < flyer.exciteUntil || flyer.dragging;
           const flap = reducedMotion.matches ? 1 : .67 + .33 * Math.abs(Math.sin(seconds * flyer.speed + flyer.phase));
-          const w = flyer.size * (flyer.dragging ? 1.04 : 1);
+          const w = flyer.size * visualScale * (flyer.dragging ? 1.04 : 1);
           const h = w * ratio;
           ctx.save();
-          ctx.translate(flyer.x * width, flyer.y * height + (reducedMotion.matches || flyer.dragging ? 0 : Math.sin(seconds + flyer.phase) * 5));
-          ctx.rotate(flyer.tilt);
-          ctx.globalAlpha = excited ? .82 : .72;
+          ctx.translate(flyer.x * width, flyer.y * height + (reducedMotion.matches || flyer.dragging ? 0 : Math.sin(seconds + flyer.phase) * 5 * visualScale));
+          ctx.rotate(flyer.angle + Math.PI / 2 + flyer.tilt);
+          ctx.globalAlpha = excited ? 1 : flyer.opacity;
           ctx.drawImage(image, 0, 0, image.naturalWidth / 2, image.naturalHeight, -w * flap / 2, -h / 2, w * flap / 2, h);
           ctx.drawImage(image, image.naturalWidth / 2, 0, image.naturalWidth / 2, image.naturalHeight, 0, -h / 2, w * flap / 2, h);
           ctx.restore();
@@ -118,6 +139,8 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       const flyer = nearest(event.clientX, event.clientY);
       touches.set(event.pointerId, {
         flyer,
+        startX: event.clientX,
+        startY: event.clientY,
         offsetX: flyer ? flyer.x * width - event.clientX : 0,
         offsetY: flyer ? flyer.y * height - event.clientY : 0,
         lastX: event.clientX,
@@ -137,7 +160,10 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
 
     function pointerMove(event) {
       const touch = touches.get(event.pointerId);
-      if (!touch) return;
+      if (!touch) {
+        if (event.pointerType === 'mouse' || event.pointerType === 'pen') nudge(event.clientX, event.clientY, 40);
+        return;
+      }
       if (touch.flyer) {
         touch.flyer.x = (event.clientX + touch.offsetX) / width;
         touch.flyer.y = (event.clientY + touch.offsetY) / height;
@@ -162,6 +188,15 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
         touch.flyer.exciteUntil = performance.now() + 900;
       }
       touches.delete(event.pointerId);
+      if (activeRef.current && Math.hypot(event.clientX - touch.startX, event.clientY - touch.startY) < 12) {
+        onExplore({
+          items: shuffled,
+          origins: Object.fromEntries(flyers.map(flyer => {
+            const angle = flyer.angle + Math.PI / 2 + flyer.tilt;
+            return [flyer.id, { x: flyer.x, y: flyer.y, size: flyer.size, rotation: Math.atan2(Math.sin(angle), Math.cos(angle)) }];
+          }))
+        });
+      }
     }
 
     resize();
@@ -179,14 +214,12 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       scene.removeEventListener('pointerup', pointerUp);
       scene.removeEventListener('pointercancel', pointerUp);
     };
-  }, [butterflies, onActivity]);
+  }, [butterflies, onActivity, onExplore]);
 
   return <>
     <canvas id="flightCanvas" ref={canvasRef} aria-hidden="true" hidden={!active} />
     <section id="ambient" ref={sceneRef} className="scene ambient" aria-label="Butterfly Garden" hidden={!active}>
-      <h1>Butterfly Garden</h1>
-      <p id="ambientStatus">{error || 'Touch and move the butterflies'}</p>
-      <button id="exploreButton" className="ambient-explore" type="button" onClick={onExplore}>Explore butterflies <span aria-hidden="true">→</span></button>
+      {error && <p id="ambientStatus" className="ambient-error" role="alert">{error}</p>}
     </section>
   </>;
 }

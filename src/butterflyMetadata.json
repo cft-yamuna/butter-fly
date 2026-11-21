@@ -1,0 +1,717 @@
+{
+  "yw-mira": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "yw-rubi": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-01": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-02": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-03": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-04": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-05": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-06": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-07": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "yw-08": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-09": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-10": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-11": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "yw-12": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-13": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-14": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-15": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-16": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-17": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-18": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-19": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-20": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-21": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-22": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-23": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-24": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "yw-25": {
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw"
+  },
+  "hw-leela": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-maya": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-nora": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-01": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-02": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-03": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-04": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-05": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-06": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-07": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-08": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-09": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-10": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-11": {
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw"
+  },
+  "hw-12": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-13": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-14": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-15": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-16": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-17": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-18": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-19": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-20": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "hw-21": {
+    "name": null,
+    "code": null,
+    "category": "hw"
+  },
+  "hw-22": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "hw-23": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-24": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-25": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-26": {
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw"
+  },
+  "hw-27": {
+    "name": null,
+    "code": null,
+    "category": "hw"
+  },
+  "hw-28": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-29": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-30": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-31": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-32": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-33": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-34": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "hw-35": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-36": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-37": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-38": {
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw"
+  },
+  "hw-39": {
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw"
+  },
+  "pw-netti": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-pico": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-vitra": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-01": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-02": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-03": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-04": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-05": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-06": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-07": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-08": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-09": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-10": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-11": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-12": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-13": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-14": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-15": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-16": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-17": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-18": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-19": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-20": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-21": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-22": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-23": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-24": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-25": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-26": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-27": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-28": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-29": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-30": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-31": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-32": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-33": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-34": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-35": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-36": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-37": {
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw"
+  },
+  "pw-38": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-39": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-40": {
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw"
+  },
+  "pw-41": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-42": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-43": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "pw-44": {
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw"
+  },
+  "fw-sia": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-01": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-02": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-03": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-04": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-05": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-06": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-07": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-08": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-09": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-10": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-11": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-12": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-13": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-14": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-15": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-16": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-17": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-18": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-19": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-20": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-21": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-22": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-23": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-24": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-25": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  },
+  "fw-26": {
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw"
+  }
+}

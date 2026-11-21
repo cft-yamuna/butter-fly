@@ -1,6 +1,6 @@
 # Butterfly Garden museum installation
 
-A full-screen React installation based on `BUTTERFLY GARDEN AV-3.pdf`. Visitors can drag butterflies or sweep nearby to make them scatter. **Explore butterflies** opens the paged collection. Touching a butterfly opens its material story. After 90 seconds without input, the installation returns to the ambient scene.
+A full-screen React installation based on `BUTTERFLY GARDEN AV-3.pdf`. Visitors can drag butterflies or sweep nearby to make them scatter. Clicking or tapping the flying scene gathers all butterflies into four rows; side arrows scroll through the collection. Touching a butterfly opens its material story. About opens a title transition and four slides from the storyboard. After 90 seconds without input, the installation returns to the ambient scene.
 
 ## Development
 
@@ -18,3 +18,5 @@ Open <http://127.0.0.1:5173>. For a production build, run `npm run build`; `npm 
 Run `npm install` once, then run `START-APP.ps1` in PowerShell. It builds the React app, starts a local preview server, and opens Microsoft Edge in full-screen kiosk mode. Press Alt+F4 to close the display.
 
 The supplied PNGs remain unchanged. `public/assets/butterflies` contains smaller copies for smooth loading. After adding or replacing PNGs, run `python scripts/build_assets.py` to refresh those copies and `public/assets/manifest.json`. This script requires Pillow (`pip install Pillow`). All fonts and artwork used by the installation are local.
+
+`src/butterflyMetadata.json` maps the displayed images to the names, codes, and materials in the supplied `Butterfly GARDEN Butterflies/Butterfly GARDEN` folders. The loose hosiery images `13.png` and `Others_0041_DSC01388-138.png` have no names in that source and display “Name not provided”.
