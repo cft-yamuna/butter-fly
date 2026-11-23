@@ -5,7 +5,12 @@
 // the tile itself (screen plane, no tilt/bank, open wings, tile-sized), so the gallery
 // can replace the canvas without a visible jump.
 
+import { BEAT_BOB, DEFAULT_BEAT_HZ, FOLD_BOTTOM, FOLD_TOP, PITCH_SWING, strokeFold } from './flightModel.js';
+
 const TAU = Math.PI * 2;
+const FOLD_MID = (FOLD_TOP + FOLD_BOTTOM) / 2;
+const SHUTTER = 1 / 200; // motion-blur trail, as in flight
+const RESTING_HZ = 1.4; // slow open-and-close flaps once settled on the tile
 export const FLIGHT_END = .6; // fraction of the landing spent travelling to the hover point
 export const TOUCHDOWN = .82; // ...then settling onto the tile; the remainder is resting flaps
 
@@ -22,6 +27,55 @@ function hashId(id) {
   let hash = 2166136261;
   for (const char of String(id)) hash = Math.imul(hash ^ char.charCodeAt(0), 16777619) >>> 0;
   return hash;
+}
+
+// Pair flyers with slots, closest pairs first, so each flyer takes a tile near where it is.
+function pairNearest(flyers, slots, frame, order) {
+  const pairs = [];
+  flyers.forEach((flyer, f) => slots.forEach((slot, s) => pairs.push({
+    f,
+    s,
+    distance: Math.hypot((flyer.x - slot.x) * frame.width, (flyer.y - slot.y) * frame.height)
+  })));
+  pairs.sort((a, b) => a.distance - b.distance);
+  const usedFlyers = new Set();
+  const usedSlots = new Set();
+  for (const { f, s } of pairs) {
+    if (usedFlyers.has(f) || usedSlots.has(s)) continue;
+    usedFlyers.add(f);
+    usedSlots.add(s);
+    order.set(slots[s], flyers[f]);
+  }
+  return flyers.filter((_, f) => !usedFlyers.has(f));
+}
+
+/**
+ * Decide which butterfly lands on which gallery tile. The gallery has no fixed order, so
+ * the tiles on screen go to the butterflies already flying closest to them, and they
+ * settle almost where they are. Only the rest fly off, the leftmost ones to the page on
+ * the left and the rightmost ones to the page on the right, so nothing crosses the screen.
+ * @param {object[]} flyers
+ * @param {{x: number, y: number, width: number, height: number}[]} slots tile picture boxes
+ *   in gallery order: centre (0–1 of the screen) and size (px)
+ * @param {{width: number, height: number}} frame
+ * @returns {{order: (string|null)[], targets: Record<string, {x: number, y: number, width: number}>}}
+ *   the flyer id for each slot (null if none), and each flyer's landing target
+ */
+export function assignTiles(flyers, slots, frame) {
+  const order = new Map();
+  const visible = slots.filter(slot => slot.x >= 0 && slot.x <= 1);
+  const left = slots.filter(slot => slot.x < 0);
+  const right = slots.filter(slot => slot.x > 1);
+  const rest = pairNearest(flyers, visible, frame, order).sort((a, b) => a.x - b.x);
+  pairNearest(rest.slice(0, left.length), left, frame, order);
+  pairNearest(rest.slice(left.length), right, frame, order);
+  const targets = {};
+  for (const [slot, flyer] of order) {
+    const image = flyer.image;
+    const ratio = image?.naturalWidth ? image.naturalHeight / image.naturalWidth : slot.height / Math.max(slot.width, 1);
+    targets[flyer.id] = { x: slot.x, y: slot.y, width: Math.min(slot.width, slot.height / ratio) };
+  }
+  return { order: slots.map(slot => order.get(slot)?.id ?? null), targets };
 }
 
 /**
@@ -56,6 +110,8 @@ export function startLanding(flyers, targets, frame) {
     const hoverSide = (rand(17) - .5) * target.width * .6 / frame.width;
     const excited = frame.time < (flyer.exciteUntil || 0) || flyer.dragging;
     flyer.dragging = false;
+    flyer.chase = null;
+    flyer.pause = 0;
     if (flyer.takeoff) {
       flyer.angle = flyer.takeoff.angle;
       flyer.takeoff = null;
@@ -70,13 +126,15 @@ export function startLanding(flyers, targets, frame) {
       size: flyer.size,
       depth: flyer.depth || 0,
       layer: flyer.renderedLayer || 0,
-      side: flyer.side || 0,
       tilt: flyer.tilt || 0,
       bank: flyer.bank || 0,
       viewAngle: flyer.viewAngle || 0,
       pitch: flyer.renderedPitch || 0,
       brightness: excited ? 1 : flyer.opacity,
-      tempo: flyer.flapSpeed || 14,
+      hz: flyer.beatHz || DEFAULT_BEAT_HZ,
+      strokeScale: flyer.strokeScale || 1,
+      // Gliding or pausing when the tap came: ease out of the held wing pose.
+      hold: (flyer.glideBlend || 0) > .5 || flyer.pause > 0 ? flyer.leftFold || 0 : null,
       pathAngle: flyer.angle,
       body: Number.isFinite(flyer.bodyScale) ? flyer.bodyScale : 1,
       flat: flyer.flatShade || 0,
@@ -136,10 +194,8 @@ export function advanceLanding(flyer, frame) {
   flyer.renderedLayer = plan.layer * (1 - settle);
   flyer.layerScale = 1 / (1 - flyer.renderedLayer);
   flyer.layerMix = 1 - settle;
-  flyer.side = plan.side * (1 - smooth(0, FLIGHT_END, t));
   flyer.bank = plan.bank * (1 - upright);
-  flyer.renderedBank = (flyer.bank + plan.viewAngle * (1 - upright)) * (1 - flyer.side * .75) + flyer.side * Math.PI / 2 * (1 - upright);
-  flyer.renderedPitch = plan.pitch * (1 - upright);
+  flyer.renderedBank = flyer.bank + plan.viewAngle * (1 - upright);
   flyer.opacity = lerp(plan.brightness, 1, settle);
   // The gallery image has no 3D body: it shrinks away right after the tap. The wings'
   // shading eases from lit 3D to the flat gallery look before touchdown, so nothing
@@ -148,23 +204,40 @@ export function advanceLanding(flyer, frame) {
   flyer.flatShade = lerp(plan.flat, 1, smooth(.2, TOUCHDOWN, t));
   flyer.exciteUntil = 0;
 
-  // Wing beats: flight tempo, slowing through the hover, then a few slow resting flaps
-  // that die away so it ends with its wings open flat.
-  const tempo = t < FLIGHT_END ? plan.tempo
-    : t < TOUCHDOWN ? lerp(plan.tempo, plan.tempo * .4, smooth(FLIGHT_END, TOUCHDOWN, t))
-      : lerp(plan.tempo * .4, 4.2, smooth(TOUCHDOWN, 1, t));
-  flyer.wingPhase += elapsed * tempo;
-  const amplitude = t < FLIGHT_END ? 1.2
-    : t < TOUCHDOWN ? lerp(1.2, .85, smooth(FLIGHT_END, TOUCHDOWN, t))
-      : .85 * (1 - smooth(TOUCHDOWN, .97, t));
-  const stroke = (Math.sin(flyer.wingPhase) + 1) / 2;
-  const base = (.06 + (.2 - .06) * flyer.side) * (1 - smooth(TOUCHDOWN, 1, t));
-  const fold = t >= 1 ? 0 : base + stroke * amplitude;
-  const blend = 1 - Math.exp(-14 * elapsed);
-  flyer.leftFold = Number.isFinite(flyer.leftFold) ? flyer.leftFold + (fold - flyer.leftFold) * blend : fold;
-  flyer.rightFold = Number.isFinite(flyer.rightFold) ? flyer.rightFold + (fold - flyer.rightFold) * blend : fold;
-  flyer.feather = Math.sin(flyer.wingPhase - .55) * 6 * (1 - smooth(FLIGHT_END, TOUCHDOWN, t));
-  flyer.renderedBob = Math.sin(flyer.wingPhase - .55) * 2.5 * frame.visualScale * (1 - smooth(TOUCHDOWN - .08, TOUCHDOWN, t));
+  // Wing beats: the butterfly's own stroke all the way to the hover, gentler while it
+  // hovers over the tile, then a few slow resting flaps that die away so it ends with
+  // its wings open flat.
+  const hz = t < FLIGHT_END ? plan.hz
+    : t < TOUCHDOWN ? lerp(plan.hz, plan.hz * .55, smooth(FLIGHT_END, TOUCHDOWN, t))
+      : lerp(plan.hz * .55, RESTING_HZ, smooth(TOUCHDOWN, TOUCHDOWN + .06, t));
+  flyer.wingPhase += elapsed * hz * TAU;
+  const cycle = flyer.wingPhase / TAU;
+  const flying = 1 - smooth(FLIGHT_END, TOUCHDOWN, t);
+  const amplitude = plan.strokeScale * lerp(.6, 1, flying);
+  const resting = smooth(TOUCHDOWN - .04, TOUCHDOWN + .04, t);
+  const fade = 1 - smooth(TOUCHDOWN, .97, t);
+  const unhold = plan.hold === null ? 1 : smooth(0, 150, frame.time - plan.start);
+  const foldAt = at => {
+    const flight = FOLD_MID + (strokeFold(at) - FOLD_MID) * amplitude;
+    // Resting flaps open and close above the tile, never below it.
+    const rest = (strokeFold(at) - FOLD_BOTTOM) / (FOLD_TOP - FOLD_BOTTOM) * 1.1;
+    const live = lerp(flight, rest, resting) * fade;
+    return plan.hold === null ? live : lerp(plan.hold, live, unhold);
+  };
+  const fold = t >= 1 ? 0 : foldAt(cycle);
+  const trail = t >= 1 ? 0 : foldAt(cycle - hz * SHUTTER);
+  flyer.foldVelocity = elapsed > 0 && Number.isFinite(flyer.leftFold) ? (fold - flyer.leftFold) / elapsed : 0;
+  flyer.leftFold = fold;
+  flyer.rightFold = fold;
+  flyer.trailLeft = trail;
+  flyer.trailRight = trail;
+  const stroke = Math.cos(TAU * cycle);
+  flyer.sweep = -stroke * .13 * flying * fade;
+  flyer.abdomenBend = (35 + 20 * stroke * flying) * Math.PI / 180;
+  const lift = -Math.sin(TAU * cycle) * flying;
+  flyer.renderedPitch = (plan.pitch + lift * PITCH_SWING * flying) * (1 - upright);
+  flyer.renderedDepth = flyer.depth + lift * flyer.size * BEAT_BOB;
+  flyer.renderedBob = 0;
 
   if (t >= 1) {
     // Exact resting pose, matching the gallery tile.
@@ -174,8 +247,13 @@ export function advanceLanding(flyer, frame) {
     flyer.tilt = 0;
     flyer.leftFold = 0;
     flyer.rightFold = 0;
-    flyer.feather = 0;
+    flyer.trailLeft = 0;
+    flyer.trailRight = 0;
+    flyer.foldVelocity = 0;
+    flyer.sweep = 0;
     flyer.renderedBob = 0;
+    flyer.renderedDepth = 0;
+    flyer.renderedPitch = 0;
     flyer.size = plan.targetSize;
     flyer.bodyScale = 0;
     flyer.flatShade = 1;
@@ -212,11 +290,16 @@ export function startTakeoff(flyers, time) {
     flyer.depth = 0;
     flyer.depthVelocity = 0;
     flyer.layerMix = 0;
-    flyer.side = 0;
     flyer.bank = 0;
+    flyer.chase = null;
+    flyer.pause = 0;
+    flyer.turnVelocity = 0;
     flyer.leftFold = 0;
     flyer.rightFold = 0;
-    flyer.feather = 0;
+    flyer.trailLeft = 0;
+    flyer.trailRight = 0;
+    flyer.foldVelocity = 0;
+    flyer.sweep = 0;
     flyer.bodyScale = 0;
     flyer.flatShade = 1;
   }
@@ -245,7 +328,10 @@ export function afterTakeoffStep(flyer, time, elapsed = 0) {
   flyer.angle = UPRIGHT - (flyer.tilt || 0) + angleDelta(UPRIGHT - (flyer.tilt || 0), plan.angle) * pose;
   flyer.leftFold *= wings;
   flyer.rightFold *= wings;
-  flyer.feather *= wings;
+  flyer.trailLeft *= wings;
+  flyer.trailRight *= wings;
+  flyer.foldVelocity *= wings;
+  flyer.sweep *= wings;
   flyer.renderedBob *= wings;
   flyer.renderedBank *= pose;
   flyer.renderedPitch *= pose;

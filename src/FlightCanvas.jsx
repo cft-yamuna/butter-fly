@@ -1,23 +1,26 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import ButterflyScene from './ButterflyScene.js';
-import { advanceFlyer, createFlightProfile, scatterFlyers } from './flightModel.js';
-import { advanceLanding, afterTakeoffStep, beforeTakeoffStep, endLanding, startLanding, startTakeoff } from './flightLanding.js';
+import { advanceFlyer, createFlightProfile, scatterFlyers, updateChases } from './flightModel.js';
+import { advanceLanding, afterTakeoffStep, assignTiles, beforeTakeoffStep, endLanding, startLanding, startTakeoff } from './flightLanding.js';
 
-export default function FlightCanvas({ butterflies, active, explorable, scatterOrigins, landingTargets, onLanded, onActivity, onExplore, error }) {
+export default function FlightCanvas({ butterflies, active, explorable, scatterOrigins, landingSlots, onArrange, onLanded, onActivity, onExplore, error }) {
   const stageRef = useRef(null);
   const sceneRef = useRef(null);
   const flyersRef = useRef([]);
   const activeRef = useRef(active);
   const explorableRef = useRef(explorable);
   const landedRef = useRef(null);
+  const arrangeRef = useRef(onArrange);
   activeRef.current = active;
   explorableRef.current = explorable;
+  arrangeRef.current = onArrange;
 
-  // Idle → gallery: the flying butterflies land on their tiles in the 3D scene, then
-  // the gallery takes over. Without targets, any landed butterflies take off again.
+  // Idle → gallery: the flying butterflies land on the gallery tiles in the 3D scene, then
+  // the gallery takes over. Each takes a tile near where it is flying and the gallery is
+  // arranged to match. Without slots, any landed butterflies take off again.
   useLayoutEffect(() => {
     const flyers = flyersRef.current;
-    if (!landingTargets) {
+    if (!landingSlots) {
       endLanding(flyers);
       landedRef.current = null;
       return;
@@ -28,14 +31,16 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
     }
     const width = window.innerWidth;
     const height = window.innerHeight;
-    startLanding(flyers, landingTargets, {
+    const { order, targets } = assignTiles(flyers, landingSlots, { width, height });
+    arrangeRef.current(order);
+    startLanding(flyers, targets, {
       time: performance.now(),
       width,
       height,
       visualScale: Math.sqrt(width * height / (1920 * 1080))
     });
     landedRef.current = onLanded;
-  }, [landingTargets, onLanded]);
+  }, [landingSlots, onLanded]);
 
   useLayoutEffect(() => {
     if (!active || !scatterOrigins || !flyersRef.current.length) return;
@@ -66,6 +71,7 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
     let lastFrame = 0;
     let avoid = null;
     let avoidCheckedAt = -Infinity;
+    const chases = { nextAt: performance.now() + 6000, max: 2 };
     const shuffled = [...butterflies];
     for (let index = shuffled.length - 1; index > 0; index--) {
       const other = Math.floor(Math.random() * (index + 1));
@@ -76,9 +82,9 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
     const flyers = shuffled.map((item, index) => {
       const image = new Image();
       image.src = item.image;
-      const profile = createFlightProfile();
-      const angle = Math.random() * Math.PI * 2;
       const baseSize = 76 + Math.random() * 76 + (index % 13 === 0 ? 36 : 0);
+      const profile = createFlightProfile(Math.random, baseSize);
+      const angle = Math.random() * Math.PI * 2;
       return {
         ...profile,
         image,
@@ -88,6 +94,7 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
         size: baseSize,
         baseSize,
         angle,
+        heading: angle,
         vx: Math.cos(angle) * profile.cruiseSpeed,
         vy: Math.sin(angle) * profile.cruiseSpeed,
         depthVelocity: 0,
@@ -161,6 +168,18 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
         const visible = thinned ? flyers.filter(flyer => !flyer.hidden) : flyers;
         let landing = 0;
         let landed = 0;
+        const step = {
+          seconds,
+          elapsed,
+          width,
+          height,
+          visualScale,
+          reducedMotion: reducedMotion.matches,
+          layered: true,
+          avoid,
+          time
+        };
+        updateChases(visible.filter(flyer => !flyer.landing && flyer.image.complete && flyer.image.naturalWidth), step, chases);
         for (const flyer of visible) {
           const image = flyer.image;
           if (flyer.landing) {
@@ -187,17 +206,7 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
           flyer.renderedWidth = w;
           flyer.renderedHeight = w * ratio;
           beforeTakeoffStep(flyer);
-          advanceFlyer(flyer, visible, {
-            seconds,
-            elapsed,
-            width,
-            height,
-            visualScale,
-            reducedMotion: reducedMotion.matches,
-            layered: true,
-            avoid,
-            time
-          });
+          advanceFlyer(flyer, visible, step);
           afterTakeoffStep(flyer, time, elapsed);
         }
         world.render(time);

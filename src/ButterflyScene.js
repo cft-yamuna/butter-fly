@@ -2,31 +2,44 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const ATLAS_COLUMNS = 16;
-const HIDDEN_MATRIX = new THREE.Matrix4().makeScale(0, 0, 0);
+const MAX_BLUR = 1.9; // mip levels of softening for butterflies lowest over the water
 
-function createWingGeometry(side) {
-  const geometry = new THREE.PlaneGeometry(.5, 1, 10, 16);
-  const positions = geometry.attributes.position;
-  const uvs = geometry.attributes.uv;
-
-  for (let index = 0; index < positions.count; index++) {
-    const originalX = positions.getX(index);
-    const span = side < 0 ? .5 - originalX * 2 : .5 + originalX * 2;
-    const x = side < 0 ? originalX - .25 : originalX + .25;
-    const y = positions.getY(index);
-    const camber = Math.sin(span * Math.PI) * .045;
-    const arch = (1 - Math.pow(y * 2, 2)) * .018;
-    const twist = span * y * .075;
-    positions.setXYZ(index, x, y, camber + arch + twist);
-    uvs.setX(index, (side < 0 ? 0 : .5) + uvs.getX(index) * .5);
-  }
-
-  geometry.computeVertexNormals();
-  return geometry;
+// Both wings in one mesh. Each vertex knows its side; the shader folds it about the body.
+// x spans 0 (body) to ±.5 (tip), y runs from the tail (−.5) to the head (+.5), z is a
+// gentle camber that the shader flattens when the butterfly rests on a gallery tile.
+function createWingGeometry() {
+  const parts = [-1, 1].map(side => {
+    const geometry = new THREE.PlaneGeometry(.5, 1, 12, 18);
+    const positions = geometry.attributes.position;
+    const uvs = geometry.attributes.uv;
+    for (let index = 0; index < positions.count; index++) {
+      const originalX = positions.getX(index);
+      const span = side < 0 ? .5 - originalX * 2 : .5 + originalX * 2;
+      const x = side < 0 ? originalX - .25 : originalX + .25;
+      const y = positions.getY(index);
+      const camber = Math.sin(span * Math.PI) * .045;
+      const arch = (1 - Math.pow(y * 2, 2)) * .018;
+      const twist = span * y * .075;
+      positions.setXYZ(index, x, y, camber + arch + twist);
+      uvs.setX(index, (side < 0 ? 0 : .5) + uvs.getX(index) * .5);
+    }
+    geometry.computeVertexNormals();
+    geometry.setAttribute('wingSide', new THREE.BufferAttribute(new Float32Array(positions.count).fill(side), 1));
+    return geometry;
+  });
+  const wings = mergeGeometries(parts, false);
+  parts.forEach(part => part.dispose());
+  return wings;
 }
 
 function tube(points, radius = .004) {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 7, radius, 4, false);
+}
+
+// Marks which vertices belong to the abdomen, so the shader can swing it at the waist.
+function tagAbdomen(geometry, weight) {
+  geometry.setAttribute('abdomen', new THREE.BufferAttribute(new Float32Array(geometry.attributes.position.count).fill(weight), 1));
+  return geometry;
 }
 
 function createBodyGeometry() {
@@ -41,22 +54,23 @@ function createBodyGeometry() {
   head.scale(1, .9, .95);
   head.translate(0, .15, .025);
 
-  const parts = [abdomen, thorax, head];
+  const parts = [tagAbdomen(abdomen, 1), tagAbdomen(thorax, 0), tagAbdomen(head, 0)];
   for (const side of [-1, 1]) {
-    parts.push(tube([
+    parts.push(tagAbdomen(tube([
       new THREE.Vector3(side * .014, .165, .026),
       new THREE.Vector3(side * .035, .215, .035),
       new THREE.Vector3(side * .07, .26, .028),
       new THREE.Vector3(side * .09, .275, .018)
-    ], .0035));
+    ], .0035), 0));
 
+    // Legs tucked in under the thorax, as in flight.
     for (let leg = 0; leg < 3; leg++) {
-      const y = .085 - leg * .055;
-      parts.push(tube([
-        new THREE.Vector3(side * .025, y, .015),
-        new THREE.Vector3(side * .07, y - .035, -.005),
-        new THREE.Vector3(side * .105, y - .075, -.025)
-      ], .0028));
+      const y = .085 - leg * .045;
+      parts.push(tagAbdomen(tube([
+        new THREE.Vector3(side * .022, y, .012),
+        new THREE.Vector3(side * .045, y - .03, -.008),
+        new THREE.Vector3(side * .052, y - .07, -.02)
+      ], .0026), 0));
     }
   }
 
@@ -65,11 +79,46 @@ function createBodyGeometry() {
   return body;
 }
 
-function createWingMaterial(atlas) {
+function createBodyMaterial() {
+  const material = new THREE.MeshStandardMaterial({ color: 0x211b16, roughness: .82, metalness: .03 });
+  material.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>
+        attribute float abdomen;
+        attribute float abdomenBend;
+        // The abdomen hinges at the waist and swings down/up against the wingbeat.
+        vec3 swingAbdomen(vec3 p, float bend) {
+          vec2 q = p.yz - vec2(.01, .02);
+          float c = cos(bend);
+          float s = sin(bend);
+          return vec3(p.x, vec2(q.x * c - q.y * s, q.x * s + q.y * c) + vec2(.01, .02));
+        }
+      `)
+      .replace('#include <beginnormal_vertex>', `
+        float abdomenAngle = abdomenBend * abdomen;
+        vec3 objectNormal = vec3(normal);
+        objectNormal = vec3(objectNormal.x,
+          objectNormal.y * cos(abdomenAngle) - objectNormal.z * sin(abdomenAngle),
+          objectNormal.y * sin(abdomenAngle) + objectNormal.z * cos(abdomenAngle));
+        #ifdef USE_TANGENT
+          vec3 objectTangent = vec3(tangent.xyz);
+        #endif
+      `)
+      .replace('#include <begin_vertex>', 'vec3 transformed = swingAbdomen(vec3(position), abdomenAngle);');
+  };
+  material.customProgramCacheKey = () => 'butterfly-body-abdomen';
+  return material;
+}
+
+function createWingMaterial(atlas, { trail = false } = {}) {
   const material = new THREE.MeshPhysicalMaterial({
     map: atlas,
     side: THREE.DoubleSide,
-    alphaTest: .09,
+    // One pass in instance order (farthest first) rather than all back faces, then all fronts.
+    forceSinglePass: true,
+    transparent: true,
+    alphaTest: .03,
+    depthWrite: !trail,
     roughness: .68,
     metalness: .015,
     clearcoat: .12,
@@ -81,12 +130,46 @@ function createWingMaterial(atlas) {
 
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 atlasRect;\nattribute float flatShade;\nvarying vec4 vAtlasRect;\nvarying float vFlatShade;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtlasRect = atlasRect;\nvFlatShade = flatShade;');
+      .replace('#include <common>', `#include <common>
+        attribute vec4 atlasRect;
+        attribute vec4 wingPose; // left fold, right fold, forewing sweep, fold speed (rad/s)
+        attribute vec4 wingLook; // flat (gallery) shading, depth blur, opacity
+        attribute float wingSide;
+        varying vec4 vAtlasRect;
+        varying vec4 vWingLook;
+      `)
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtlasRect = atlasRect;\nvWingLook = wingLook;')
+      // Wings are flexible: the tip and the trailing hindwing lag the stroke, the forewing
+      // sweeps fore and aft, and the whole wing folds about the body.
+      .replace('#include <beginnormal_vertex>', `
+        float wingSpan = clamp(abs(position.x) * 2.0, 0.0, 1.0);
+        float hindwing = smoothstep(0.05, -0.4, position.y);
+        float wingLag = clamp(wingPose.w, -45.0, 45.0)
+          * (0.004 * wingSpan * wingSpan + 0.005 * hindwing * (0.4 + 0.6 * wingSpan));
+        float wingFold = (wingSide < 0.0 ? wingPose.x : wingPose.y) - wingLag * (1.0 - wingLook.x);
+        float wingSweep = wingPose.z * smoothstep(0.0, 0.7, wingSpan) * (1.0 - 0.6 * hindwing);
+        float cosFold = cos(wingFold);
+        float sinFold = sin(wingFold);
+        vec3 objectNormal = vec3(normal);
+        float normalOut = objectNormal.x * wingSide;
+        objectNormal = vec3(wingSide * (normalOut * cosFold - objectNormal.z * sinFold), objectNormal.y,
+          normalOut * sinFold + objectNormal.z * cosFold);
+        #ifdef USE_TANGENT
+          vec3 objectTangent = vec3(tangent.xyz);
+        #endif
+      `)
+      .replace('#include <begin_vertex>', `
+        float wingReach = abs(position.x);
+        float wingChord = position.y + sin(wingSweep) * wingReach;
+        wingReach *= cos(wingSweep);
+        float wingCamber = position.z * (1.0 - wingLook.x);
+        vec3 transformed = vec3(wingSide * (wingReach * cosFold - wingCamber * sinFold), wingChord,
+          wingReach * sinFold + wingCamber * cosFold);
+      `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vAtlasRect;
-        varying float vFlatShade;
+        varying vec4 vWingLook;
         // Same as the gallery's CSS --wing-filter (brightness(1.7) contrast(.9) saturate(.8),
         // in sRGB, clamped per step). The shared brightness(--scene-dim) is applied by CSS to
         // the whole canvas, just like to the flat images.
@@ -106,17 +189,19 @@ function createWingMaterial(atlas) {
         vec3 wingTexel = vec3(1.0);
         #ifdef USE_MAP
           // The atlas is sampled as raw sRGB (filtered in sRGB like the browser scales the
-          // gallery <img>), then decoded to linear here for the lit 3D shading.
-          vec4 sampledDiffuseColor = texture2D(map, vMapUv * vAtlasRect.zw + vAtlasRect.xy);
+          // gallery <img>), then decoded to linear here for the lit 3D shading. A mip bias
+          // softens butterflies flying low over the water, like a shallow depth of field.
+          vec4 sampledDiffuseColor = texture2D(map, vMapUv * vAtlasRect.zw + vAtlasRect.xy, vWingLook.y);
           wingTexel = sampledDiffuseColor.rgb;
           diffuseColor *= sRGBTransferEOTF(sampledDiffuseColor);
         #endif
+        diffuseColor.a *= vWingLook.z;
       `)
       // Landing on / taking off from a gallery tile: blend from lit 3D shading to the exact
       // look of the flat gallery image, so the hand-over shows no change in contrast.
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
-        gl_FragColor.rgb = mix(gl_FragColor.rgb, galleryWing(wingTexel), vFlatShade);
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, galleryWing(wingTexel), vWingLook.x);
       `)
       // A little of the wing's own colour glows through, so a wing turned away from
       // the lights keeps its pattern instead of going black or picking up the rim tint.
@@ -125,8 +210,127 @@ function createWingMaterial(atlas) {
         totalEmissiveRadiance += diffuseColor.rgb * .42;
       `);
   };
-  material.customProgramCacheKey = () => 'butterfly-atlas-flat';
+  material.customProgramCacheKey = () => 'butterfly-wing-flex';
   return material;
+}
+
+/** Per-instance buffers for up to `count` butterflies, shared with the GPU meshes. */
+export function createLayoutBuffers(count) {
+  return {
+    order: [],
+    wingMatrices: new Float32Array(count * 16),
+    bodyMatrices: new Float32Array(count * 16),
+    poses: new Float32Array(count * 4),
+    trails: new Float32Array(count * 4),
+    looks: new Float32Array(count * 4),
+    trailLooks: new Float32Array(count * 4),
+    rects: new Float32Array(count * 4),
+    colors: new Float32Array(count * 3),
+    abdomen: new Float32Array(count)
+  };
+}
+
+const scratch = {
+  root: new THREE.Object3D(),
+  matrix: new THREE.Matrix4(),
+  bodyScale: new THREE.Matrix4()
+};
+
+function isDrawn(flyer) {
+  return !flyer.hidden && flyer.image.complete && flyer.image.naturalWidth;
+}
+
+/**
+ * Lays out every visible butterfly for drawing, farthest first so soft wing edges blend
+ * over whatever is beneath them.
+ * @param {object[]} flyers
+ * @param {{cameraZ: number, unit: number, worldWidth: number, worldHeight: number}} view
+ * @param {ReturnType<typeof createLayoutBuffers>} out
+ * @param {number} time
+ * @returns {number} how many butterflies were laid out
+ */
+export function layoutButterflies(flyers, view, out, time) {
+  const { root, matrix, bodyScale } = scratch;
+  const order = out.order;
+  order.length = 0;
+  for (const flyer of flyers) {
+    if (!isDrawn(flyer)) continue;
+    flyer.renderedZ = flyer.renderedDepth * view.unit + (flyer.renderedLayer || 0) * view.cameraZ;
+    order.push(flyer);
+  }
+  order.sort((a, b) => a.renderedZ - b.renderedZ);
+
+  order.forEach((flyer, slot) => {
+    const width = flyer.renderedWidth;
+    const height = flyer.renderedHeight;
+    const depth = flyer.renderedZ;
+    const perspective = (view.cameraZ - depth) / view.cameraZ;
+    root.position.set(
+      (flyer.x - .5) * view.worldWidth * perspective,
+      (.5 - flyer.y) * view.worldHeight * perspective - (flyer.renderedBob || 0) * view.unit,
+      depth
+    );
+    root.scale.set(width * view.unit, height * view.unit, width * view.unit);
+    root.rotation.set(
+      THREE.MathUtils.degToRad(flyer.renderedPitch || 0),
+      flyer.renderedBank || 0,
+      -(flyer.angle + Math.PI / 2 + (flyer.tilt || 0)),
+      'ZYX'
+    );
+    root.updateMatrix();
+    root.matrix.toArray(out.wingMatrices, slot * 16);
+    // The flat gallery image has no 3D body, so it shrinks away early in a landing (and
+    // grows back on take-off) instead of vanishing at the hand-over.
+    const body = Number.isFinite(flyer.bodyScale) ? flyer.bodyScale : 1;
+    bodyScale.makeScale(body, body, body);
+    matrix.multiplyMatrices(root.matrix, bodyScale);
+    matrix.toArray(out.bodyMatrices, slot * 16);
+
+    const flat = flyer.flatShade || 0;
+    const sweep = flyer.sweep || 0;
+    const flex = flyer.foldVelocity || 0;
+    const at = slot * 4;
+    out.poses[at] = flyer.leftFold || 0;
+    out.poses[at + 1] = flyer.rightFold || 0;
+    out.poses[at + 2] = sweep;
+    out.poses[at + 3] = flex;
+    const trailLeft = Number.isFinite(flyer.trailLeft) ? flyer.trailLeft : out.poses[at];
+    const trailRight = Number.isFinite(flyer.trailRight) ? flyer.trailRight : out.poses[at + 1];
+    out.trails[at] = trailLeft;
+    out.trails[at + 1] = trailRight;
+    out.trails[at + 2] = sweep;
+    out.trails[at + 3] = flex;
+    for (let corner = 0; corner < 4; corner++) out.rects[at + corner] = flyer.atlasRect[corner];
+
+    // Distant layers (low over the water) fade into the dark and go soft.
+    const farness = Math.max(0, Math.min(1, -(flyer.renderedLayer || 0) / 1.35));
+    const sunk = Math.max(0, Math.min(1, -flyer.renderedDepth / 150));
+    const blur = Math.min(MAX_BLUR, farness * 1.6 + sunk * .3) * (1 - flat);
+    out.looks[at] = flat;
+    out.looks[at + 1] = blur;
+    out.looks[at + 2] = 1;
+    out.looks[at + 3] = 0;
+    // A faint smear where the wings were half a frame ago, like a camera's motion blur.
+    const travel = Math.max(Math.abs(out.poses[at] - trailLeft), Math.abs(out.poses[at + 1] - trailRight));
+    out.trailLooks[at] = flat;
+    out.trailLooks[at + 1] = blur + 1.2;
+    out.trailLooks[at + 2] = travel < .02 ? 0 : Math.min(1, travel / .3) * .34 * (1 - flat);
+    out.trailLooks[at + 3] = 0;
+
+    const brightness = (time < flyer.exciteUntil || flyer.dragging ? 1 : flyer.opacity) * (1 - farness * .62);
+    out.colors[slot * 3] = brightness;
+    out.colors[slot * 3 + 1] = brightness;
+    out.colors[slot * 3 + 2] = brightness;
+    out.abdomen[slot] = flyer.abdomenBend || 0;
+  });
+  return order.length;
+}
+
+function instanced(array, size, mesh, name) {
+  const attribute = new THREE.InstancedBufferAttribute(array, size);
+  attribute.setUsage(THREE.DynamicDrawUsage);
+  mesh.geometry.setAttribute(name, attribute);
+  return attribute;
 }
 
 export default class ButterflyScene {
@@ -135,11 +339,6 @@ export default class ButterflyScene {
     this.flyers = flyers;
     this.atlasDirty = false;
     this.imageHandlers = [];
-    this.root = new THREE.Object3D();
-    this.wing = new THREE.Object3D();
-    this.matrix = new THREE.Matrix4();
-    this.bodyScale = new THREE.Matrix4();
-    this.color = new THREE.Color();
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
@@ -166,10 +365,10 @@ export default class ButterflyScene {
     rim.position.set(450, -150, -350);
     this.scene.add(rim);
 
-    this.atlasRects = new Float32Array(flyers.length * 4);
-    this.flyers.forEach((flyer, index) => {
-      flyer.atlasRect = this.atlasRects.subarray(index * 4, index * 4 + 4);
+    this.flyers.forEach(flyer => {
+      flyer.atlasRect = new Float32Array(4);
     });
+    this.buffers = createLayoutBuffers(flyers.length);
     this.createAtlas();
     this.createMeshes();
   }
@@ -192,7 +391,8 @@ export default class ButterflyScene {
       const draw = () => {
         const column = index % ATLAS_COLUMNS;
         const row = Math.floor(index / ATLAS_COLUMNS);
-        const padding = Math.max(2, this.cellSize * .016);
+        // Generous padding so the depth-blur mip levels don't bleed between cells.
+        const padding = Math.max(2, this.cellSize * .05);
         const targetSize = this.cellSize - padding * 2;
         this.atlasContext.drawImage(
           flyer.image,
@@ -218,24 +418,36 @@ export default class ButterflyScene {
 
   createMeshes() {
     const count = this.flyers.length;
-    this.atlasAttribute = new THREE.InstancedBufferAttribute(this.atlasRects, 4);
-    const material = createWingMaterial(this.atlas);
-    this.leftWings = new THREE.InstancedMesh(createWingGeometry(-1), material, count);
-    this.rightWings = new THREE.InstancedMesh(createWingGeometry(1), material, count);
-    this.leftWings.geometry.setAttribute('atlasRect', this.atlasAttribute);
-    this.rightWings.geometry.setAttribute('atlasRect', this.atlasAttribute);
-    this.flatShades = new Float32Array(count);
-    this.flatAttribute = new THREE.InstancedBufferAttribute(this.flatShades, 1);
-    this.flatAttribute.setUsage(THREE.DynamicDrawUsage);
-    this.leftWings.geometry.setAttribute('flatShade', this.flatAttribute);
-    this.rightWings.geometry.setAttribute('flatShade', this.flatAttribute);
+    const buffers = this.buffers;
+    const geometry = createWingGeometry();
 
-    const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x211b16, roughness: .82, metalness: .03 });
-    this.bodies = new THREE.InstancedMesh(createBodyGeometry(), bodyMaterial, count);
+    // Motion-blur trails draw first and don't hide what is behind them.
+    this.trailWings = new THREE.InstancedMesh(geometry.clone(), createWingMaterial(this.atlas, { trail: true }), count);
+    this.trailWings.renderOrder = 1;
+    this.wings = new THREE.InstancedMesh(geometry, createWingMaterial(this.atlas), count);
+    this.wings.renderOrder = 2;
+    this.bodies = new THREE.InstancedMesh(createBodyGeometry(), createBodyMaterial(), count);
 
-    for (const mesh of [this.leftWings, this.rightWings, this.bodies]) {
+    this.wings.instanceMatrix = new THREE.InstancedBufferAttribute(buffers.wingMatrices, 16);
+    this.trailWings.instanceMatrix = new THREE.InstancedBufferAttribute(buffers.wingMatrices, 16);
+    this.bodies.instanceMatrix = new THREE.InstancedBufferAttribute(buffers.bodyMatrices, 16);
+    this.wings.instanceColor = new THREE.InstancedBufferAttribute(buffers.colors, 3);
+    this.trailWings.instanceColor = new THREE.InstancedBufferAttribute(buffers.colors, 3);
+
+    this.attributes = [
+      instanced(buffers.rects, 4, this.wings, 'atlasRect'),
+      instanced(buffers.poses, 4, this.wings, 'wingPose'),
+      instanced(buffers.looks, 4, this.wings, 'wingLook'),
+      instanced(buffers.rects, 4, this.trailWings, 'atlasRect'),
+      instanced(buffers.trails, 4, this.trailWings, 'wingPose'),
+      instanced(buffers.trailLooks, 4, this.trailWings, 'wingLook'),
+      instanced(buffers.abdomen, 1, this.bodies, 'abdomenBend')
+    ];
+
+    for (const mesh of [this.trailWings, this.wings, this.bodies]) {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = false;
+      mesh.count = 0;
       this.scene.add(mesh);
     }
   }
@@ -252,70 +464,18 @@ export default class ButterflyScene {
   }
 
   render(time) {
-    const { root, wing, matrix } = this;
-    for (let index = 0; index < this.flyers.length; index++) {
-      const flyer = this.flyers[index];
-      if (flyer.hidden || !flyer.image.complete || !flyer.image.naturalWidth) {
-        this.leftWings.setMatrixAt(index, HIDDEN_MATRIX);
-        this.rightWings.setMatrixAt(index, HIDDEN_MATRIX);
-        this.bodies.setMatrixAt(index, HIDDEN_MATRIX);
-        continue;
-      }
-
-      const width = flyer.renderedWidth;
-      const height = flyer.renderedHeight;
-      const depth = flyer.renderedDepth * this.unit + (flyer.renderedLayer || 0) * this.camera.position.z;
-      const perspective = (this.camera.position.z - depth) / this.camera.position.z;
-      root.position.set(
-        (flyer.x - .5) * this.worldWidth * perspective,
-        (.5 - flyer.y) * this.worldHeight * perspective - flyer.renderedBob * this.unit,
-        depth
-      );
-      root.scale.set(width * this.unit, height * this.unit, width * this.unit);
-      root.rotation.set(
-        THREE.MathUtils.degToRad(flyer.renderedPitch),
-        flyer.renderedBank,
-        -(flyer.angle + Math.PI / 2 + flyer.tilt),
-        'ZYX'
-      );
-      root.updateMatrix();
-
-      wing.rotation.set(THREE.MathUtils.degToRad(flyer.feather), flyer.leftFold, 0);
-      wing.updateMatrix();
-      matrix.multiplyMatrices(root.matrix, wing.matrix);
-      this.leftWings.setMatrixAt(index, matrix);
-
-      wing.rotation.set(THREE.MathUtils.degToRad(flyer.feather), -flyer.rightFold, 0);
-      wing.updateMatrix();
-      matrix.multiplyMatrices(root.matrix, wing.matrix);
-      this.rightWings.setMatrixAt(index, matrix);
-      // The flat gallery image has no 3D body, so it shrinks away early in a landing (and
-      // grows back on take-off) instead of vanishing at the hand-over.
-      const bodyScale = Number.isFinite(flyer.bodyScale) ? flyer.bodyScale : 1;
-      if (bodyScale <= .001) this.bodies.setMatrixAt(index, HIDDEN_MATRIX);
-      else {
-        this.bodyScale.makeScale(bodyScale, bodyScale, bodyScale);
-        matrix.multiplyMatrices(root.matrix, this.bodyScale);
-        this.bodies.setMatrixAt(index, matrix);
-      }
-      this.flatShades[index] = flyer.flatShade || 0;
-
-      // Distant layers fade into the dark like haze over water.
-      const farness = Math.max(0, Math.min(1, -(flyer.renderedLayer || 0) / 1.35));
-      const haze = 1 - farness * .62;
-      const brightness = (time < flyer.exciteUntil || flyer.dragging ? 1 : flyer.opacity) * haze;
-      this.color.setScalar(brightness);
-      this.leftWings.setColorAt(index, this.color);
-      this.rightWings.setColorAt(index, this.color);
+    const count = layoutButterflies(this.flyers, {
+      cameraZ: this.camera.position.z,
+      unit: this.unit,
+      worldWidth: this.worldWidth,
+      worldHeight: this.worldHeight
+    }, this.buffers, time);
+    for (const mesh of [this.trailWings, this.wings, this.bodies]) {
+      mesh.count = count;
+      mesh.instanceMatrix.needsUpdate = true;
+      if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
-
-    this.leftWings.instanceMatrix.needsUpdate = true;
-    this.rightWings.instanceMatrix.needsUpdate = true;
-    this.bodies.instanceMatrix.needsUpdate = true;
-    this.flatAttribute.needsUpdate = true;
-    if (this.leftWings.instanceColor) this.leftWings.instanceColor.needsUpdate = true;
-    if (this.rightWings.instanceColor) this.rightWings.instanceColor.needsUpdate = true;
-    this.atlasAttribute.needsUpdate = true;
+    for (const attribute of this.attributes) attribute.needsUpdate = true;
     if (this.atlasDirty) {
       this.atlas.needsUpdate = true;
       this.atlasDirty = false;

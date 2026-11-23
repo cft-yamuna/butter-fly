@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { advanceFlyer, createFlightProfile } from './flightModel.js';
-import { advanceLanding, afterTakeoffStep, beforeTakeoffStep, endLanding, FLIGHT_END, startLanding, startTakeoff, TAKEOFF_MS, BODY_FADE_MS } from './flightLanding.js';
+import { advanceLanding, afterTakeoffStep, assignTiles, beforeTakeoffStep, endLanding, FLIGHT_END, startLanding, startTakeoff, TAKEOFF_MS, BODY_FADE_MS } from './flightLanding.js';
 
 function seededRandom(seed) {
   return () => {
@@ -16,8 +16,8 @@ function flyingButterfly(random) {
   return {
     ...createFlightProfile(random),
     id: 'YW-01', x: .2, y: .7, vx: 60, vy: -20, ix: 0, iy: 0, angle: -.32, tilt: .2, bank: .3,
-    size: 120, depth: 80, depthVelocity: 0, renderedLayer: -.4, layerScale: 1 / 1.4, side: .6,
-    wingPhase: 1, leftFold: .8, rightFold: .7, feather: 3, opacity: .85, exciteUntil: 0
+    size: 120, depth: 80, depthVelocity: 0, renderedLayer: -.4, layerScale: 1 / 1.4,
+    wingPhase: 1, leftFold: .8, rightFold: .7, trailLeft: .9, trailRight: .8, sweep: .1, opacity: .85, exciteUntil: 0
   };
 }
 
@@ -54,7 +54,8 @@ test('it hovers above the tile, then rests flat, upright and tile-sized exactly 
   assert.equal(flyer.landing.done, true);
   assert.deepEqual([flyer.x, flyer.y, flyer.size], [target.x, target.y, 110]);
   assert.equal(flyer.angle + Math.PI / 2 + flyer.tilt, 0);
-  assert.deepEqual([flyer.leftFold, flyer.rightFold, flyer.feather, flyer.renderedBob], [0, 0, 0, 0]);
+  assert.deepEqual([flyer.leftFold, flyer.rightFold, flyer.sweep, flyer.renderedBob], [0, 0, 0, 0]);
+  assert.deepEqual([flyer.trailLeft, flyer.trailRight, flyer.foldVelocity], [0, 0, 0], 'no motion trail on the tile');
   assert.ok(Math.abs(flyer.renderedDepth) < 1e-9 && Math.abs(flyer.renderedLayer) < 1e-9);
   assert.ok(Math.abs(flyer.renderedBank) < 1e-9 && Math.abs(flyer.renderedPitch) < 1e-9);
   assert.equal(flyer.opacity, 1);
@@ -70,26 +71,29 @@ test('ending a landing lets butterflies take off from their tiles', () => {
 });
 
 test('after a wave, butterflies lift off their tiles from the resting pose without a jump', () => {
-  const flyer = flyingButterfly(seededRandom(4));
-  Object.assign(flyer, { x: .4, y: .5, vx: 80, vy: 40, angle: Math.atan2(40, 80), renderedLayer: 0 });
-  startTakeoff([flyer], 0);
-  const step = 1000 / 60;
-  const frameAt = time => ({ ...frame, time, seconds: time / 1000, elapsed: step / 1000, layered: true, reducedMotion: false });
-  const poses = [];
-  for (let time = step; time <= TAKEOFF_MS + step * 2; time += step) {
-    beforeTakeoffStep(flyer);
-    advanceFlyer(flyer, [flyer], frameAt(time));
-    afterTakeoffStep(flyer, time);
-    poses.push({ angle: flyer.angle + Math.PI / 2 + flyer.tilt, fold: flyer.leftFold, bank: flyer.renderedBank });
+  for (let seed = 1; seed <= 12; seed++) {
+    const flyer = flyingButterfly(seededRandom(seed));
+    Object.assign(flyer, { x: .4, y: .5, vx: 80, vy: 40, angle: Math.atan2(40, 80), renderedLayer: 0, exciteUntil: 1200 });
+    startTakeoff([flyer], 0);
+    const step = 1000 / 60;
+    const random = seededRandom(seed * 31);
+    const frameAt = time => ({ ...frame, time, seconds: time / 1000, elapsed: step / 1000, layered: true, reducedMotion: false, random });
+    const poses = [];
+    for (let time = step; time <= TAKEOFF_MS + step * 2; time += step) {
+      beforeTakeoffStep(flyer);
+      advanceFlyer(flyer, [flyer], frameAt(time));
+      afterTakeoffStep(flyer, time);
+      poses.push({ angle: flyer.angle + Math.PI / 2 + flyer.tilt, fold: flyer.leftFold, bank: flyer.renderedBank });
+    }
+    assert.ok(Math.abs(poses[0].angle) < .05, 'starts upright like the tile');
+    assert.ok(poses[0].fold < .1 && Math.abs(poses[0].bank) < .05, 'starts flat');
+    for (let index = 1; index < poses.length; index++) {
+      const turn = Math.abs(Math.atan2(Math.sin(poses[index].angle - poses[index - 1].angle), Math.cos(poses[index].angle - poses[index - 1].angle)));
+      assert.ok(turn < .12, `seed ${seed}: sudden turn of ${turn} rad at frame ${index}`);
+    }
+    assert.equal(flyer.takeoff, null);
+    assert.ok(poses.some(pose => pose.fold > .6), 'wings are beating by the end');
   }
-  assert.ok(Math.abs(poses[0].angle) < .05, 'starts upright like the tile');
-  assert.ok(poses[0].fold < .1 && Math.abs(poses[0].bank) < .05, 'starts flat');
-  for (let index = 1; index < poses.length; index++) {
-    const turn = Math.abs(Math.atan2(Math.sin(poses[index].angle - poses[index - 1].angle), Math.cos(poses[index].angle - poses[index - 1].angle)));
-    assert.ok(turn < .12, `no sudden turn (${turn})`);
-  }
-  assert.equal(flyer.takeoff, null);
-  assert.ok(poses.some(pose => pose.fold > .6), 'wings are beating by the end');
 });
 
 test('the 3D body shrinks away right after the tap and the wings end in the flat gallery look', () => {
@@ -105,4 +109,112 @@ test('the 3D body shrinks away right after the tap and the wings end in the flat
   assert.deepEqual([flyer.bodyScale, flyer.flatShade], [0, 1], 'take-off starts looking exactly like the tile');
   afterTakeoffStep(flyer, TAKEOFF_MS);
   assert.deepEqual([flyer.bodyScale, flyer.flatShade], [1, 0]);
+});
+
+test('a landing butterfly keeps its own calm wingbeat on the way to its tile', () => {
+  const flyer = { ...flyingButterfly(seededRandom(7)), beatHz: 3.6 };
+  startLanding([flyer], { 'YW-01': { x: .8, y: .3, width: 110 } }, { ...frame, time: 0 });
+  const step = 1000 / 240;
+  let beats = 0;
+  let previous = flyer.leftFold;
+  const until = flyer.landing.duration * FLIGHT_END * .8;
+  for (let time = step; time <= until; time += step) {
+    advanceLanding(flyer, { ...frame, time, elapsed: step / 1000 });
+    if (previous < .6 && flyer.leftFold >= .6) beats++;
+    previous = flyer.leftFold;
+  }
+  const rate = beats / (until / 1000);
+  assert.ok(rate > 2.8 && rate < 4.4, `landing flight beats ${rate}/s instead of 3.6`);
+});
+
+test('a landing butterfly rocks as gently as it does in free flight', () => {
+  const flyer = { ...flyingButterfly(seededRandom(10)), beatHz: 3.6 };
+  startLanding([flyer], { 'YW-01': { x: .8, y: .3, width: 110 } }, { ...frame, time: 0 });
+  const step = 1000 / 240;
+  const pitches = [];
+  for (let time = step; time <= 1000; time += step) {
+    advanceLanding(flyer, { ...frame, time, elapsed: step / 1000 });
+    pitches.push(flyer.renderedPitch);
+  }
+  const rock = Math.max(...pitches) - Math.min(...pitches);
+  assert.ok(rock > 10 && rock < 34, `body rocks through ${rock.toFixed(1)}° while flying in to land`);
+});
+
+test('a landing butterfly sweeps its wings well below the body while still flying', () => {
+  const flyer = { ...flyingButterfly(seededRandom(8)), beatHz: 3.6 };
+  startLanding([flyer], { 'YW-01': { x: .8, y: .3, width: 110 } }, { ...frame, time: 0 });
+  const step = 1000 / 240;
+  let lowest = Infinity;
+  for (let time = step; time <= 600; time += step) {
+    advanceLanding(flyer, { ...frame, time, elapsed: step / 1000 });
+    lowest = Math.min(lowest, flyer.leftFold);
+  }
+  assert.ok(lowest < -.5, `wings only reach ${lowest} rad`);
+});
+
+test('a butterfly called to its tile leaves any chase or pause', () => {
+  const flyer = { ...flyingButterfly(seededRandom(9)), chase: { members: [] }, pause: .1 };
+  startLanding([flyer], { 'YW-01': { x: .5, y: .5, width: 100 } }, { ...frame, time: 0 });
+  assert.deepEqual([flyer.chase, flyer.pause], [null, 0]);
+});
+
+// The gallery as laid out on landing: 4 rows, 14 columns per screen, opened on its second
+// page, so some tiles sit on the visible screen and the rest on the pages either side.
+function gallerySlots(count, firstVisibleColumn = 14) {
+  const columns = Math.ceil(count / 4);
+  return Array.from({ length: count }, (_, index) => ({
+    x: (Math.floor(index / 4) - firstVisibleColumn + .5) / 14,
+    y: .2 + (index % 4 + .5) * .16,
+    width: 120,
+    height: 140
+  })).slice(0, columns * 4);
+}
+
+function scatteredFlyers(count, random) {
+  return Array.from({ length: count }, (_, index) => ({ id: `B-${index}`, x: random(), y: random() }));
+}
+
+const onScreen = slot => slot.x >= 0 && slot.x <= 1;
+
+test('every butterfly gets exactly one gallery tile', () => {
+  const flyers = scatteredFlyers(127, seededRandom(7));
+  const slots = gallerySlots(127);
+  const { order, targets } = assignTiles(flyers, slots, frame);
+  assert.equal(order.length, slots.length);
+  assert.deepEqual([...order].sort(), flyers.map(flyer => flyer.id).sort());
+  order.forEach((id, index) => assert.deepEqual([targets[id].x, targets[id].y], [slots[index].x, slots[index].y]));
+});
+
+test('the tiles on screen go to the butterflies already flying near them', () => {
+  const flyers = scatteredFlyers(127, seededRandom(8));
+  const slots = gallerySlots(127);
+  const byId = Object.fromEntries(flyers.map(flyer => [flyer.id, flyer]));
+  const { order } = assignTiles(flyers, slots, frame);
+  const travel = order.flatMap((id, index) => onScreen(slots[index])
+    ? [Math.hypot((byId[id].x - slots[index].x) * frame.width, (byId[id].y - slots[index].y) * frame.height)]
+    : []).sort((a, b) => a - b);
+  assert.equal(travel.length, 56);
+  const median = travel[travel.length >> 1];
+  assert.ok(median < 200, `on-screen butterflies travel only a short way (median ${median.toFixed(0)}px)`);
+  assert.ok(travel.at(-1) < 700, `none crosses the whole screen (longest ${travel.at(-1).toFixed(0)}px)`);
+});
+
+test('butterflies without an on-screen tile leave by the nearer side, without crossing', () => {
+  const flyers = scatteredFlyers(127, seededRandom(9));
+  const slots = gallerySlots(127, 9);
+  const byId = Object.fromEntries(flyers.map(flyer => [flyer.id, flyer]));
+  const { order } = assignTiles(flyers, slots, frame);
+  const left = order.filter((_, index) => slots[index].x < 0).map(id => byId[id].x);
+  const right = order.filter((_, index) => slots[index].x > 1).map(id => byId[id].x);
+  assert.ok(left.length && right.length);
+  assert.ok(Math.max(...left) <= Math.min(...right), 'the leftmost butterflies go to the left page, the rightmost to the right');
+});
+
+test('a tile target fits the butterfly picture into the tile like the gallery image does', () => {
+  const wide = { id: 'W', x: .5, y: .5, image: { naturalWidth: 200, naturalHeight: 100 } };
+  const tall = { id: 'T', x: .51, y: .5, image: { naturalWidth: 100, naturalHeight: 200 } };
+  const slots = [{ x: .5, y: .5, width: 120, height: 140 }, { x: .52, y: .5, width: 120, height: 140 }];
+  const { targets } = assignTiles([wide, tall], slots, frame);
+  assert.equal(targets.W.width, 120);
+  assert.equal(targets.T.width, 70);
 });

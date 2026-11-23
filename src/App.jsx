@@ -45,6 +45,20 @@ function measureTiles(viewport) {
   }));
 }
 
+// Every gallery tile's picture box in gallery order: centre (0–1 of the screen) and size (px).
+// All tiles are the same size, so the boxes stay put whichever butterfly goes in them.
+function measureSlots(viewport) {
+  return Array.from(viewport.querySelectorAll('.butterfly-tile img'), image => {
+    const box = image.getBoundingClientRect();
+    return {
+      x: (box.left + box.width / 2) / window.innerWidth,
+      y: (box.top + box.height / 2) / window.innerHeight,
+      width: box.width,
+      height: box.height
+    };
+  });
+}
+
 function AboutMark() {
   return <img className="about-icon" src="/assets/icons/about.png" alt="" aria-hidden="true" draggable="false" />;
 }
@@ -153,7 +167,7 @@ export default function App() {
   const [scene, setScene] = useState('ambient');
   const [galleryItems, setGalleryItems] = useState([]);
   const [landing, setLanding] = useState(null); // null | 'flying' | 'reveal'
-  const [landingTargets, setLandingTargets] = useState(null);
+  const [landingSlots, setLandingSlots] = useState(null);
   const [scatterOrigins, setScatterOrigins] = useState(null);
   const [aboutIndex, setAboutIndex] = useState(-1);
   const [selected, setSelected] = useState(null);
@@ -223,7 +237,7 @@ export default function App() {
   // gallery is laid out (tiles hidden), the flying butterflies land on their tiles in the
   // flight scene, then the gallery fades in underneath them and takes over.
   const gather = useCallback(() => {
-    setLandingTargets(null);
+    setLandingSlots(null);
     setLanding('flying');
     gatheringUntil.current = Infinity;
     show('gallery');
@@ -288,13 +302,25 @@ export default function App() {
     gather();
   }, [gather]);
 
+  // The gallery has no fixed order: while the butterflies land it is rearranged so each
+  // tile holds the butterfly the flight scene sent to it (see assignTiles).
+  const arrange = useCallback(order => {
+    setGalleryItems(current => {
+      const items = current.length ? current : butterflies;
+      const byId = new Map(items.map(item => [item.id, item]));
+      const placed = order.map(id => byId.get(id));
+      const rest = items.filter(item => !placed.includes(item));
+      return placed.map(item => item || rest.shift()).filter(Boolean).concat(rest);
+    });
+  }, [butterflies]);
+
   const revealTimer = useRef();
   const landed = useCallback(() => {
     setLanding('reveal');
     clearTimeout(revealTimer.current);
     revealTimer.current = setTimeout(() => {
       setLanding(null);
-      setLandingTargets(null);
+      setLandingSlots(null);
       gatheringUntil.current = 0;
     }, 1450); // tile fade-in (.7s) + flight-layer fade-out (.7s), see styles.css
   }, []);
@@ -379,15 +405,15 @@ export default function App() {
   }, [scene]);
 
   useLayoutEffect(() => {
-    if (scene !== 'gallery' || landing !== 'flying' || landingTargets || !galleryViewport.current) return;
-    setLandingTargets(measureTiles(galleryViewport.current));
-  }, [scene, landing, landingTargets]);
+    if (scene !== 'gallery' || landing !== 'flying' || landingSlots || !galleryViewport.current) return;
+    setLandingSlots(measureSlots(galleryViewport.current));
+  }, [scene, landing, landingSlots]);
 
   useEffect(() => {
     if (scene === 'gallery') return;
     clearTimeout(revealTimer.current);
     setLanding(null);
-    setLandingTargets(null);
+    setLandingSlots(null);
     gatheringUntil.current = 0;
   }, [scene]);
 
@@ -417,7 +443,7 @@ export default function App() {
   }, [scene]);
 
   return <main id="installation" className="installation" data-scene={scene} data-landing={landing || undefined}>
-    <FlightCanvas butterflies={butterflies} active={scene === 'ambient' || scene === 'discovery' || scene === 'about' || Boolean(landing)} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} landingTargets={landingTargets} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
+    <FlightCanvas butterflies={butterflies} active={scene === 'ambient' || scene === 'discovery' || scene === 'about' || Boolean(landing)} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} landingSlots={landingSlots} onArrange={arrange} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
     {scene === 'gallery' && <section id="gallery" className={`scene gallery${landing ? ` landing-${landing}` : ''}`} aria-label="Butterfly collection" onClickCapture={event => {
       if (performance.now() < gatheringUntil.current) {
         event.preventDefault();
