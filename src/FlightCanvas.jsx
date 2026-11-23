@@ -1,15 +1,15 @@
 import { useEffect, useRef } from 'react';
+import ButterflyScene from './ButterflyScene.js';
 
 export default function FlightCanvas({ butterflies, active, onActivity, onExplore, error }) {
-  const canvasRef = useRef(null);
+  const stageRef = useRef(null);
   const sceneRef = useRef(null);
   const activeRef = useRef(active);
   activeRef.current = active;
 
   useEffect(() => {
-    const canvas = canvasRef.current;
+    const stage = stageRef.current;
     const scene = sceneRef.current;
-    const ctx = canvas.getContext('2d', { alpha: false });
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const touches = new Map();
     let width = 0;
@@ -28,8 +28,8 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       const image = new Image();
       image.src = item.image;
       return {
-        id: item.id,
         image,
+        id: item.id,
         x: (index % columns + .05 + Math.random() * .9) / columns,
         y: (Math.floor(index / columns) + .05 + Math.random() * .9) / rows,
         size: 95 + Math.random() * 95 + (index % 13 === 0 ? 45 : 0),
@@ -39,8 +39,13 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
         turnRate: .35 + Math.random() * .8,
         turnStrength: .16 + Math.random() * .28,
         phase: Math.random() * Math.PI * 2,
-        speed: 1.8 + Math.random() * 1.8,
+        wingPhase: Math.random() * Math.PI * 2,
+        flapSpeed: 7 + Math.random() * 4,
+        wingAsymmetry: .025 + Math.random() * .035,
+        pitch: 18 + Math.random() * 14,
         tilt: (Math.random() - .5) * .35,
+        depth: -55 + Math.random() * 110,
+        bank: 0,
         opacity: .82 + Math.random() * .18,
         ix: 0,
         iy: 0,
@@ -48,15 +53,13 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
         exciteUntil: 0
       };
     });
+    const world = new ButterflyScene(stage, flyers);
 
     function resize() {
-      const pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
       width = window.innerWidth;
       height = window.innerHeight;
       visualScale = Math.sqrt(width * height / (1920 * 1080));
-      canvas.width = Math.round(width * pixelRatio);
-      canvas.height = Math.round(height * pixelRatio);
-      ctx.setTransform(pixelRatio, 0, 0, pixelRatio, 0, 0);
+      world.resize(width, height);
     }
 
     function nudge(x, y, force = 120, except = null) {
@@ -95,13 +98,18 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       const elapsed = Math.min((time - lastFrame) / 1000 || 0, .05);
       lastFrame = time;
       if (activeRef.current) {
-        ctx.fillStyle = '#000';
-        ctx.fillRect(0, 0, width, height);
         for (const flyer of flyers) {
           const image = flyer.image;
           if (!image.complete || !image.naturalWidth) continue;
+          const excited = time < flyer.exciteUntil || flyer.dragging;
+          if (!reducedMotion.matches) {
+            flyer.wingPhase += elapsed * flyer.flapSpeed * (excited ? 1.3 : 1);
+          }
           if (!reducedMotion.matches && !flyer.dragging) {
-            flyer.angle += (flyer.turnBias + Math.sin(seconds * flyer.turnRate + flyer.phase) * flyer.turnStrength) * elapsed;
+            const turn = flyer.turnBias + Math.sin(seconds * flyer.turnRate + flyer.phase) * flyer.turnStrength;
+            flyer.angle += turn * elapsed;
+            const targetBank = Math.max(-.48, Math.min(.48, -turn * 1.45 + Math.sin(seconds * .7 + flyer.phase) * .07));
+            flyer.bank += (targetBank - flyer.bank) * Math.min(1, elapsed * 3.5);
             flyer.x += (Math.cos(flyer.angle) * flyer.driftSpeed * visualScale / width + flyer.ix) * elapsed;
             flyer.y += (Math.sin(flyer.angle) * flyer.driftSpeed * visualScale / height + flyer.iy) * elapsed;
             const decay = Math.exp(-2.6 * elapsed);
@@ -116,19 +124,23 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
               flyer.angle = -flyer.angle;
             }
           }
+
           const ratio = image.naturalHeight / image.naturalWidth;
-          const excited = time < flyer.exciteUntil || flyer.dragging;
-          const flap = reducedMotion.matches ? 1 : .67 + .33 * Math.abs(Math.sin(seconds * flyer.speed + flyer.phase));
           const w = flyer.size * visualScale * (flyer.dragging ? 1.04 : 1);
           const h = w * ratio;
-          ctx.save();
-          ctx.translate(flyer.x * width, flyer.y * height + (reducedMotion.matches || flyer.dragging ? 0 : Math.sin(seconds + flyer.phase) * 5 * visualScale));
-          ctx.rotate(flyer.angle + Math.PI / 2 + flyer.tilt);
-          ctx.globalAlpha = excited ? 1 : flyer.opacity;
-          ctx.drawImage(image, 0, 0, image.naturalWidth / 2, image.naturalHeight, -w * flap / 2, -h / 2, w * flap / 2, h);
-          ctx.drawImage(image, image.naturalWidth / 2, 0, image.naturalWidth / 2, image.naturalHeight, 0, -h / 2, w * flap / 2, h);
-          ctx.restore();
+          flyer.renderedWidth = w;
+          flyer.renderedHeight = h;
+
+          const leftStroke = reducedMotion.matches ? 0 : (Math.sin(flyer.wingPhase - flyer.wingAsymmetry) + 1) / 2;
+          const rightStroke = reducedMotion.matches ? 0 : (Math.sin(flyer.wingPhase + flyer.wingAsymmetry) + 1) / 2;
+          flyer.leftFold = .06 + leftStroke * 1.28;
+          flyer.rightFold = .06 + rightStroke * 1.28;
+          flyer.feather = reducedMotion.matches ? 0 : Math.sin(flyer.wingPhase - .55) * 7;
+          flyer.renderedBob = reducedMotion.matches || flyer.dragging ? 0
+            : (Math.sin(flyer.wingPhase - .55) * 2.5 + Math.sin(seconds + flyer.phase) * 2) * visualScale;
+          flyer.renderedPitch = flyer.pitch + (reducedMotion.matches ? 0 : Math.sin(flyer.wingPhase) * 3);
         }
+        world.render(time);
       }
       frame = requestAnimationFrame(animate);
     }
@@ -149,7 +161,7 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
         vx: 0,
         vy: 0
       });
-      scene.setPointerCapture(event.pointerId);
+      try { scene.setPointerCapture(event.pointerId); } catch { /* synthetic pointers have no active capture */ }
       if (flyer) {
         flyer.dragging = true;
         flyer.ix = 0;
@@ -213,13 +225,12 @@ export default function FlightCanvas({ butterflies, active, onActivity, onExplor
       scene.removeEventListener('pointermove', pointerMove);
       scene.removeEventListener('pointerup', pointerUp);
       scene.removeEventListener('pointercancel', pointerUp);
+      world.dispose();
     };
   }, [butterflies, onActivity, onExplore]);
 
-  return <>
-    <canvas id="flightCanvas" ref={canvasRef} aria-hidden="true" hidden={!active} />
-    <section id="ambient" ref={sceneRef} className="scene ambient" aria-label="Butterfly Garden" hidden={!active}>
-      {error && <p id="ambientStatus" className="ambient-error" role="alert">{error}</p>}
-    </section>
-  </>;
+  return <section id="ambient" ref={sceneRef} className="scene ambient" aria-label="Butterfly Garden" hidden={!active}>
+    <div id="flightCanvas" ref={stageRef} aria-hidden="true" />
+    {error && <p id="ambientStatus" className="ambient-error" role="alert">{error}</p>}
+  </section>;
 }
