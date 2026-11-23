@@ -1,6 +1,6 @@
 # Butterfly Garden museum installation
 
-A full-screen React installation based on `BUTTERFLY GARDEN AV-3.pdf`. Visitors can drag butterflies or sweep nearby to make them scatter. Clicking or tapping the flying scene gathers all butterflies into four rows; side arrows scroll through the collection. Touching a butterfly opens its material story. About opens a title transition and four slides from the storyboard. After 90 seconds without input, the installation returns to the ambient scene.
+A full-screen React installation based on `BUTTERFLY GARDEN AV-3.pdf`. Visitors can drag butterflies or sweep nearby to make them scatter. Clicking or tapping the flying scene gathers all butterflies into four aligned rows (stage two). Waving across the aligned collection scatters the butterflies into free flight and reveals the sustainability facts from storyboard pages 46-51 (Zero Liquid Discharge, Net Zero roadmap, waste recycling, indoor air quality, ultrafiltration, renewable energy); each following wave shows the next fact, fading away after nine seconds. Back restores the aligned collection. Side arrows scroll through the collection. Touching a butterfly opens its material story. About opens a title transition and four slides from the storyboard. After 90 seconds without input, the installation returns to the ambient scene.
 
 ## Development
 

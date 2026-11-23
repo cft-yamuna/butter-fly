@@ -15,6 +15,29 @@ CATEGORIES = [
 ]
 
 
+# Scans that are the same physical butterfly as another entry (a named Subdivided copy, or
+# the same piece scanned twice). Verified side by side; the named/lower-numbered one is kept.
+# Skipped after numbering so every other id stays stable.
+DUPLICATES = {
+    "hw-04",  # = hw-leela
+    "hw-12",  # = hw-nora
+    "hw-28",  # = hw-maya
+    "hw-26",  # = yw-mira
+    "hw-06",  # = hw-03
+    "hw-07",  # = hw-05
+    "hw-08",  # = hw-01
+    "hw-10",  # = hw-02
+    "yw-15",  # = yw-rubi
+    "yw-17",  # = yw-16
+    "pw-13",  # = pw-netti
+    "pw-31",  # = pw-vitra
+    "pw-44",  # = pw-pico
+    "pw-12",  # = pw-07
+    "fw-14",  # = fw-sia
+    "fw-13",  # = fw-11
+}
+
+
 def export(source, destination):
     if destination.exists() and destination.stat().st_mtime >= source.stat().st_mtime:
         return
@@ -42,6 +65,8 @@ for folder, title, prefix in CATEGORIES:
         items.append({"id": item_id, "name": name, "code": code.group(1) if code else "", "category": prefix, "image": f"assets/butterflies/{destination.name}", "featured": True})
     for index, source in enumerate(sorted(directory.glob("*.png")), 1):
         item_id = f"{prefix}-{index:02d}"
+        if item_id in DUPLICATES:
+            continue
         destination = OUT / f"{item_id}.webp"
         export(source, destination)
         items.append({"id": item_id, "name": None, "code": "", "category": prefix, "image": f"assets/butterflies/{destination.name}", "featured": False})

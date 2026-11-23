@@ -21,39 +21,52 @@ const aboutSlides = [
   "Environmental responsibility is built through many connected choices—from conserving water and energy to protecting biodiversity and giving materials a second life. Together, these choices help create lasting change."
 ];
 
-const aboutPositions = [
-  [2, 6, 8, -18], [12, -2, 10, 12], [25, 5, 8, -30], [37, -1, 10, 24], [50, 8, 7, -10], [63, -3, 10, 18], [75, 7, 8, -24], [88, -2, 10, 32], [100, 9, 8, -12],
-  [-2, 24, 8, 24], [15, 22, 8, -18], [4, 37, 10, -30], [21, 40, 7, 23], [-3, 54, 9, 10], [18, 58, 9, -26], [2, 70, 8, 24], [24, 76, 8, -8],
-  [104, 23, 9, -25], [86, 26, 8, 12], [99, 39, 9, 30], [79, 43, 7, -20], [103, 57, 8, 18], [85, 62, 8, -30], [98, 75, 9, 20], [75, 77, 8, -14],
-  [5, 91, 9, 25], [17, 85, 10, -20], [29, 98, 8, 10], [42, 87, 9, -15], [54, 100, 10, 30], [67, 89, 8, -22], [80, 101, 9, 15], [93, 88, 10, -8],
-  [34, 24, 7, 14], [66, 25, 7, -20], [31, 74, 7, 10], [69, 73, 7, 25]
+const waveFacts = [
+  { text: 'Wipro follows a Zero Liquid Discharge approach across most locations, whereby water is treated to secondary or tertiary quality and reused for non-contact purposes, including flushing, HVAC, and gardening.', position: { left: '12%', top: '48%', width: '36%' } },
+  { text: 'We have a detailed roadmap to become Net Zero on our value-chain GHG emissions by 2040 with firm interim goals till 2030. Our plans envisage a multi-pronged approach around energy efficiency, renewable energy, green buildings, and scope-3 emission reduction.', position: { left: '54%', top: '27%', width: '36%' } },
+  { text: 'Wipro promotes waste reduction and recycling through various measures such as minimizing the use of single-use plastics, promoting paperless operations, and adopting energy efficient technologies. Wipro collaborates with authorized recycling partners to manage electronic waste (e-waste) responsibly.', position: { left: '44%', top: '59%', width: '36%' } },
+  { text: 'Indoor air quality: Continuous Air Quality monitoring system (PM 2.5, PM 10, TVOC, CO2, Temperature, RH) using certified sensors. Old campuses will also have improved air filtration and iAQ (Improved Air Quality) monitoring in place.', position: { left: '54%', top: '63%', width: '36%' } },
+  { text: 'Ultrafiltration and nano-filtration: Six of the Wipro-owned locations have installed ultrafiltration where water from these locations is being treated completely.', position: { left: '29%', top: '14%', width: '36%' } },
+  { text: 'Transition to renewable energy: In FY25, the Company procured approximately 94 million units of renewable energy, primarily from solar and wind sources, with no significant impact on forests or wildlife and adherence to environmental safeguards at generation sites.', position: { left: '12%', top: '45%', width: '36%' } }
 ];
 
-function AboutMark() {
-  return <svg viewBox="0 0 80 70" aria-hidden="true"><path d="M40 29C31 6 11 4 7 18c-4 15 8 23 26 21-17 4-20 18-9 24 9 5 16-5 16-17 0 12 7 22 16 17 11-6 8-20-9-24 18 2 30-6 26-21C69 4 49 6 40 29Z" fill="white"/><text x="40" y="45" textAnchor="middle" fontSize="13" fill="black">About</text></svg>;
+// Centre (0–1 of the screen) and drawn picture width (px) of every gallery tile's butterfly.
+// The image is object-fit: contain, so measure the drawn picture, not its box.
+function measureTiles(viewport) {
+  return Object.fromEntries(Array.from(viewport.querySelectorAll('.butterfly-tile')).map(tile => {
+    const image = tile.querySelector('img');
+    const box = image.getBoundingClientRect();
+    const ratio = image.naturalWidth ? image.naturalHeight / image.naturalWidth : box.height / Math.max(box.width, 1);
+    return [tile.dataset.butterflyId, {
+      x: (box.left + box.width / 2) / window.innerWidth,
+      y: (box.top + box.height / 2) / window.innerHeight,
+      width: Math.min(box.width, box.height / ratio)
+    }];
+  }));
 }
 
-function About({ index, butterflies, onBack, onNext }) {
+function AboutMark() {
+  return <img className="about-icon" src="/assets/icons/about.png" alt="" aria-hidden="true" draggable="false" />;
+}
+
+function BackIcon() {
+  return <img className="back-icon" src="/assets/icons/back.png" alt="" aria-hidden="true" draggable="false" />;
+}
+
+function HintIcon({ name }) {
+  return <img className="hint-icon" src={`/assets/icons/${name}.png`} alt="" aria-hidden="true" draggable="false" />;
+}
+
+function GalleryChevron({ flip }) {
+  return <svg viewBox="0 0 107 153" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}><path d="M94.5 12.5 12.5 76.5l82 64" fill="none" stroke="#808080" strokeWidth="25" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+}
+
+function About({ index, onBack, onNext }) {
   return <section id="about" className="scene about" aria-label={index < 0 ? 'About introduction' : `About slide ${index + 1} of 4`} onClick={event => { if (!event.target.closest('button')) onNext(); }}>
-    <div className="about-butterflies" aria-hidden="true">
-      {aboutPositions.map(([x, y, size, angle], position) => {
-        const item = butterflies[position];
-        return item && <img key={item.id} src={item.image} alt="" style={{
-          left: `${x}%`,
-          top: `${y}%`,
-          width: `${size}vw`,
-          '--angle': `${angle}deg`,
-          '--drift-x': `${(position % 2 ? 1 : -1) * (3 + position % 4)}vw`,
-          '--drift-y': `${2 + position % 5}vh`,
-          '--duration': `${13 + position % 9}s`,
-          animationDelay: `${-position * 1.7}s`
-        }} />;
-      })}
-    </div>
     <div className={`about-copy${index < 0 ? ' about-copy-intro' : ''}`} key={index}>
       {index < 0 ? <h2>The Butterfly Garden</h2> : <p>{aboutSlides[index]}</p>}
     </div>
-    <button className="about-back gallery-home" type="button" aria-label="Back to the gallery" onClick={onBack}>←</button>
+    <button className="about-back gallery-home" type="button" aria-label="Back to the gallery" onClick={onBack}><BackIcon /></button>
     <div className="about-dots" aria-label={index < 0 ? 'Introduction' : `Slide ${index + 1} of 4`}>
       {aboutSlides.map((_, dot) => <span key={dot} className={dot === Math.max(index, 0) ? 'active' : ''} />)}
     </div>
@@ -63,6 +76,19 @@ function About({ index, butterflies, onBack, onNext }) {
 
 function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
   const swipeStart = useRef(null);
+  const thumbnails = useRef(null);
+  const [moreBelow, setMoreBelow] = useState(false);
+  const category = item?.category;
+  const checkMoreBelow = useCallback(() => {
+    const list = thumbnails.current;
+    setMoreBelow(Boolean(list) && list.scrollTop + list.clientHeight < list.scrollHeight - 4);
+  }, []);
+  useEffect(() => {
+    if (thumbnails.current) thumbnails.current.scrollTop = 0;
+    checkMoreBelow();
+    window.addEventListener('resize', checkMoreBelow);
+    return () => window.removeEventListener('resize', checkMoreBelow);
+  }, [category, checkMoreBelow]);
   if (!item) return null;
   const info = materials[item.category];
   const peers = butterflies.filter(butterfly => butterfly.category === item.category);
@@ -75,14 +101,19 @@ function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
         if (Math.abs(distance) > 50) onMove(distance < 0 ? 1 : -1);
         swipeStart.current = null;
       }}>
-        <div className="detail-art"><img id="detailWings" src={item.image} alt={`${item.name || 'Unnamed butterfly'}, made from ${info.label.toLowerCase()}`} /></div>
+        <div className="detail-art" key={item.id}>
+          <div className="detail-flap">
+            <img id="detailWings" className="detail-wing detail-wing-left" src={item.image} alt={`${item.name || 'Unnamed butterfly'}, made from ${info.label.toLowerCase()}`} />
+            <img className="detail-wing detail-wing-right" src={item.image} alt="" aria-hidden="true" />
+          </div>
+        </div>
         <div className="detail-feature-caption">
-          <button id="detailPrev" className="detail-step" type="button" aria-label="Previous butterfly" onClick={() => onMove(-1)}>&#x276e;</button>
+          <button id="detailPrev" className="detail-step" type="button" aria-label="Previous butterfly" onClick={() => onMove(-1)}><img src="/assets/icons/arrow-left.png" alt="" draggable="false" /></button>
           <div className="detail-story" key={item.id}>
             <h2 id="detailName">{item.name ? `${item.name} (${item.code})` : 'Name not provided'}</h2>
             <p id="detailDescription">{butterflyStories[item.code] || info.description}</p>
           </div>
-          <button id="detailNext" className="detail-step" type="button" aria-label="Next butterfly" onClick={() => onMove(1)}>&#x276f;</button>
+          <button id="detailNext" className="detail-step" type="button" aria-label="Next butterfly" onClick={() => onMove(1)}><img src="/assets/icons/arrow-right.png" alt="" draggable="false" /></button>
         </div>
         <div className="detail-dots" aria-label={`Butterfly ${selectedIndex + 1} of ${peers.length}`}>
           {Array.from({ length: 4 }, (_, index) => <span key={index} className={index === selectedIndex % 4 ? 'active' : ''} />)}
@@ -93,17 +124,23 @@ function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
           <div><span>Material type:</span><h3 id="detailMaterial">{info.label}</h3></div>
           <p>{info.description}</p>
         </div>
-        <div className="detail-thumbnails" aria-label={`${info.label} butterflies`}>
-          {peers.map(butterfly => <button key={butterfly.id} className="detail-thumbnail" type="button" aria-label={`View ${butterfly.name || 'unnamed butterfly'}`} aria-pressed={butterfly.id === item.id} onClick={() => onSelect(butterfly)}><img src={butterfly.image} alt="" /></button>)}
+        <div className={`detail-thumbnails-wrap${moreBelow ? ' more-below' : ''}`}>
+          <div className="detail-thumbnails" ref={thumbnails} onScroll={checkMoreBelow} aria-label={`${info.label} butterflies`}>
+            {peers.map(butterfly => <button key={butterfly.id} className="detail-thumbnail" type="button" aria-label={`View ${butterfly.name || 'unnamed butterfly'}`} aria-pressed={butterfly.id === item.id} onClick={() => onSelect(butterfly)}><img src={butterfly.image} alt="" onLoad={checkMoreBelow} /></button>)}
+          </div>
+          <button className="detail-scroll-hint" type="button" tabIndex={moreBelow ? 0 : -1} aria-hidden={!moreBelow} onClick={() => thumbnails.current?.scrollBy({ top: thumbnails.current.clientHeight * .8, behavior: 'smooth' })}>
+            <span>Scroll <b>down</b> to view all</span>
+            <svg viewBox="0 0 16 9" aria-hidden="true"><path d="M1 1l7 7 7-7" /></svg>
+          </button>
         </div>
       </div>
     </div>
     <div className="gallery-footer detail-footer">
-      <button id="detailBack" className="gallery-home" type="button" aria-label="Back to the gallery" onClick={onBack}>&#x276e;</button>
+      <button id="detailBack" className="gallery-home" type="button" aria-label="Back to the gallery" onClick={onBack}><BackIcon /></button>
       <div className="gallery-instructions">
-        <span>Wave to Play and Discover <b aria-hidden="true">&#x2733;</b></span>
-        <span>Tap for details <b aria-hidden="true">&#x261d;&#xfe0e;</b></span>
-        <span>Swipe to Change <b aria-hidden="true">&#x261e;</b></span>
+        <span>Wave to Play and Discover <HintIcon name="wave" /></span>
+        <span>Tap for details <HintIcon name="tap" /></span>
+        <span>Swipe to Change <HintIcon name="swipe" /></span>
       </div>
       <button className="gallery-about" type="button" aria-label="About" onClick={onAbout}><AboutMark /></button>
     </div>
@@ -115,12 +152,17 @@ export default function App() {
   const [error, setError] = useState('');
   const [scene, setScene] = useState('ambient');
   const [galleryItems, setGalleryItems] = useState([]);
-  const [galleryOrigins, setGalleryOrigins] = useState(null);
+  const [landing, setLanding] = useState(null); // null | 'flying' | 'reveal'
+  const [landingTargets, setLandingTargets] = useState(null);
+  const [scatterOrigins, setScatterOrigins] = useState(null);
   const [aboutIndex, setAboutIndex] = useState(-1);
   const [selected, setSelected] = useState(null);
+  const [factIndex, setFactIndex] = useState(-1);
   const idleTimer = useRef();
+  const factTimer = useRef();
+  const factCursor = useRef(-1);
+  const galleryWave = useRef({});
   const galleryViewport = useRef(null);
-  const gathered = useRef(false);
   const gatheringUntil = useRef(0);
   const sceneRef = useRef(scene);
   sceneRef.current = scene;
@@ -177,16 +219,37 @@ export default function App() {
     resetIdle();
   }, [butterflies, resetIdle]);
 
+  // Into the aligned gallery from a flying screen (idle tap, discovery or About): the
+  // gallery is laid out (tiles hidden), the flying butterflies land on their tiles in the
+  // flight scene, then the gallery fades in underneath them and takes over.
+  const gather = useCallback(() => {
+    setLandingTargets(null);
+    setLanding('flying');
+    gatheringUntil.current = Infinity;
+    show('gallery');
+  }, [show]);
+
+  // Butterflies take off from exactly where (and how big) they sit on the gallery tiles.
+  const takeOffFromGallery = useCallback(() => {
+    const viewport = galleryViewport.current;
+    setScatterOrigins(sceneRef.current === 'gallery' && viewport
+      ? Object.fromEntries(Object.entries(measureTiles(viewport)).map(([id, tile]) => [id, { x: tile.x, y: tile.y, size: tile.width }]))
+      : null);
+  }, []);
+
   const startAbout = useCallback(() => {
     setAboutIndex(-1);
+    // From the gallery the butterflies lift off their tiles; from discovery they are
+    // already flying and simply carry on.
+    if (sceneRef.current !== 'discovery') takeOffFromGallery();
     show('about');
-  }, [show]);
+  }, [show, takeOffFromGallery]);
 
   const advanceAbout = useCallback(() => {
     if (aboutIndex < aboutSlides.length - 1) setAboutIndex(aboutIndex + 1);
-    else show('gallery');
+    else gather();
     resetIdle();
-  }, [aboutIndex, show, resetIdle]);
+  }, [aboutIndex, gather, resetIdle]);
 
   useEffect(() => {
     if (scene !== 'about') return;
@@ -199,7 +262,8 @@ export default function App() {
     function keydown(event) {
       resetIdle();
       if (event.key === 'Escape') {
-        if (scene === 'detail' || scene === 'about') show('gallery');
+        if (scene === 'about') gather();
+        else if (scene === 'detail') show('gallery');
         else if (scene !== 'ambient') show('ambient');
       } else if (event.key === 'ArrowLeft') {
         if (scene === 'detail') moveDetail(-1);
@@ -217,44 +281,144 @@ export default function App() {
       document.removeEventListener('keydown', keydown);
       document.removeEventListener('pointerdown', resetIdle);
     };
-  }, [scene, show, scrollGallery, moveDetail, advanceAbout, resetIdle]);
+  }, [scene, show, gather, scrollGallery, moveDetail, advanceAbout, resetIdle]);
 
-  const explore = useCallback(({ items, origins }) => {
+  const explore = useCallback(({ items }) => {
     setGalleryItems(items);
-    setGalleryOrigins(origins);
-    gathered.current = false;
-    gatheringUntil.current = performance.now() + 1200;
-    show('gallery');
-  }, [show]);
+    gather();
+  }, [gather]);
+
+  const revealTimer = useRef();
+  const landed = useCallback(() => {
+    setLanding('reveal');
+    clearTimeout(revealTimer.current);
+    revealTimer.current = setTimeout(() => {
+      setLanding(null);
+      setLandingTargets(null);
+      gatheringUntil.current = 0;
+    }, 1450); // tile fade-in (.7s) + flight-layer fade-out (.7s), see styles.css
+  }, []);
+
+  const wave = useCallback(() => {
+    if (sceneRef.current === 'gallery' && galleryViewport.current) {
+      takeOffFromGallery();
+      show('discovery');
+    }
+    factCursor.current = (factCursor.current + 1) % waveFacts.length;
+    setFactIndex(factCursor.current);
+    resetIdle();
+  }, [resetIdle, show, takeOffFromGallery]);
+
+  // A wave is plain hand/pointer movement — no press or touch-down required.
+  // It must go there and back: a big sweep in any direction (left/right, up/down,
+  // diagonal) followed by a big sweep roughly opposite to it, all within WAVE_WINDOW_MS.
+  // Each sweep must cover WAVE_MIN_STROKE of the screen's shorter side.
+  const WAVE_WINDOW_MS = 1600;
+  const WAVE_MIN_STROKE = .3;
+  const WAVE_REVERSAL_COS = -.6; // second sweep within ~53° of exactly opposite
+
+  function isBackAndForth(samples, minStroke) {
+    const current = samples[samples.length - 1];
+    for (let turn = 1; turn < samples.length - 1; turn++) {
+      const pivot = samples[turn];
+      const backX = current.x - pivot.x;
+      const backY = current.y - pivot.y;
+      const back = Math.hypot(backX, backY);
+      if (back < minStroke) continue;
+      for (let start = 0; start < turn; start++) {
+        const outX = pivot.x - samples[start].x;
+        const outY = pivot.y - samples[start].y;
+        const out = Math.hypot(outX, outY);
+        if (out < minStroke) continue;
+        if ((outX * backX + outY * backY) / (out * back) < WAVE_REVERSAL_COS) return true;
+      }
+    }
+    return false;
+  }
+
+  function galleryWaveTrack(x, y, id) {
+    const now = performance.now();
+    if (now < gatheringUntil.current) return;
+    const trace = galleryWave.current;
+    if (trace.id !== id || !trace.samples) {
+      galleryWave.current = { lastWave: trace.lastWave, id, samples: [{ time: now, x, y }] };
+      return;
+    }
+    const last = trace.samples[trace.samples.length - 1];
+    if (Math.hypot(x - last.x, y - last.y) < 8) return;
+    trace.samples = trace.samples.filter(sample => now - sample.time < WAVE_WINDOW_MS);
+    trace.samples.push({ time: now, x, y });
+    const minStroke = Math.min(window.innerWidth, window.innerHeight) * WAVE_MIN_STROKE;
+    if (now - (trace.lastWave || 0) > 1400 && isBackAndForth(trace.samples, minStroke)) {
+      trace.lastWave = now;
+      trace.samples = [{ time: now, x, y }];
+      wave();
+    }
+  }
+
+  useEffect(() => {
+    if (scene !== 'gallery' && scene !== 'discovery') {
+      factCursor.current = -1;
+      setFactIndex(-1);
+    }
+  }, [scene]);
+
+  useEffect(() => {
+    clearTimeout(factTimer.current);
+    if (factIndex >= 0) factTimer.current = setTimeout(() => setFactIndex(-1), 9000);
+    return () => clearTimeout(factTimer.current);
+  }, [factIndex]);
+
+  // The gallery opens on its second page, so off-screen butterflies sit on both sides of
+  // the screen and transitions spread out left and right instead of all streaming right.
+  // (Runs before the landing measurement below, which depends on the scroll position.)
+  useLayoutEffect(() => {
+    const viewport = galleryViewport.current;
+    if (scene !== 'gallery' || !viewport) return;
+    viewport.scrollLeft = Math.min(viewport.clientWidth, viewport.scrollWidth - viewport.clientWidth);
+  }, [scene]);
 
   useLayoutEffect(() => {
-    if (scene !== 'gallery' || !galleryOrigins || gathered.current) return;
-    gathered.current = true;
-    const scale = Math.sqrt(window.innerWidth * window.innerHeight / (1920 * 1080));
-    const animations = Array.from(galleryViewport.current.querySelectorAll('.butterfly-tile')).map((tile, index) => {
-      const origin = galleryOrigins[tile.dataset.butterflyId];
-      if (!origin) return null;
-      const rect = tile.getBoundingClientRect();
-      const imageWidth = tile.querySelector('img').getBoundingClientRect().width || rect.width;
-      const x = origin.x * window.innerWidth - rect.left - rect.width / 2;
-      const y = origin.y * window.innerHeight - rect.top - rect.height / 2;
-      const fromScale = Math.max(.7, Math.min(2.2, origin.size * scale / imageWidth));
-      return tile.animate([
-        { transform: `translate(${x}px, ${y}px) rotate(${origin.rotation}rad) scale(${fromScale})` },
-        { transform: 'translate(0, 0) scale(1)' }
-      ], { duration: 950 + index % 6 * 40, easing: 'cubic-bezier(.2,.7,.2,1)', fill: 'backwards' });
-    });
-    return () => animations.forEach(animation => animation?.cancel());
-  }, [scene, galleryOrigins]);
+    if (scene !== 'gallery' || landing !== 'flying' || landingTargets || !galleryViewport.current) return;
+    setLandingTargets(measureTiles(galleryViewport.current));
+  }, [scene, landing, landingTargets]);
+
+  useEffect(() => {
+    if (scene === 'gallery') return;
+    clearTimeout(revealTimer.current);
+    setLanding(null);
+    setLandingTargets(null);
+    gatheringUntil.current = 0;
+  }, [scene]);
 
   function openDetail(item) {
     setSelected(item);
     show('detail');
   }
 
-  return <main id="installation" className="installation" data-scene={scene}>
-    <FlightCanvas butterflies={butterflies} active={scene === 'ambient'} onActivity={resetIdle} onExplore={explore} error={error} />
-    {scene === 'gallery' && <section id="gallery" className="scene gallery" aria-label="Butterfly collection" onClickCapture={event => {
+  // Listen on the window so a wave works anywhere on screen — including over the
+  // flying butterflies after a wave, where the overlay lets input through to them.
+  const waveTrackRef = useRef(galleryWaveTrack);
+  waveTrackRef.current = galleryWaveTrack;
+  useEffect(() => {
+    if (scene !== 'gallery' && scene !== 'discovery') return;
+    const pointerMove = event => {
+      if (event.pointerType !== 'touch') waveTrackRef.current(event.clientX, event.clientY, event.pointerId);
+    };
+    const touchMove = event => {
+      for (const touch of event.changedTouches) waveTrackRef.current(touch.clientX, touch.clientY, `touch-${touch.identifier}`);
+    };
+    window.addEventListener('pointermove', pointerMove);
+    window.addEventListener('touchmove', touchMove, { passive: true });
+    return () => {
+      window.removeEventListener('pointermove', pointerMove);
+      window.removeEventListener('touchmove', touchMove);
+    };
+  }, [scene]);
+
+  return <main id="installation" className="installation" data-scene={scene} data-landing={landing || undefined}>
+    <FlightCanvas butterflies={butterflies} active={scene === 'ambient' || scene === 'discovery' || scene === 'about' || Boolean(landing)} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} landingTargets={landingTargets} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
+    {scene === 'gallery' && <section id="gallery" className={`scene gallery${landing ? ` landing-${landing}` : ''}`} aria-label="Butterfly collection" onClickCapture={event => {
       if (performance.now() < gatheringUntil.current) {
         event.preventDefault();
         event.stopPropagation();
@@ -266,19 +430,29 @@ export default function App() {
             {displayed.map(item => <button key={item.id} data-butterfly-id={item.id} type="button" className="butterfly-tile" aria-label={`${item.name || 'Unnamed butterfly'}, ${materials[item.category].label}`} onClick={() => openDetail(item)}><img src={item.image} alt="" /></button>)}
           </div>
         </div>
-        <button id="pagePrev" className="gallery-arrow gallery-arrow-left" type="button" aria-label="Scroll left" onClick={() => scrollGallery(-1)}>❮</button>
-        <button id="pageNext" className="gallery-arrow gallery-arrow-right" type="button" aria-label="Scroll right" onClick={() => scrollGallery(1)}>❯</button>
+        <button id="pagePrev" className="gallery-arrow gallery-arrow-left" type="button" aria-label="Scroll left" onClick={() => scrollGallery(-1)}><GalleryChevron /></button>
+        <button id="pageNext" className="gallery-arrow gallery-arrow-right" type="button" aria-label="Scroll right" onClick={() => scrollGallery(1)}><GalleryChevron flip /></button>
       </div>
       <div className="gallery-footer">
-        <button id="galleryHome" className="gallery-home" type="button" aria-label="Back to flying butterflies" onClick={() => show('ambient')}>←</button>
+        <button id="galleryHome" className="gallery-home" type="button" aria-label="Back to flying butterflies" onClick={() => show('ambient')}><BackIcon /></button>
         <div className="gallery-instructions">
-          <span>Wave to Play and Discover <b aria-hidden="true">✣</b></span>
-          <span>Tap for details <b aria-hidden="true">☝︎</b></span>
+          <span>Wave to Play and Discover <HintIcon name="wave" /></span>
+          <span>Tap for details <HintIcon name="tap" /></span>
         </div>
         <button id="galleryAbout" className="gallery-about" type="button" aria-label="About" onClick={startAbout}><AboutMark /></button>
       </div>
     </section>}
-    {scene === 'about' && <About index={aboutIndex} butterflies={displayed} onBack={() => show('gallery')} onNext={advanceAbout} />}
+    {scene === 'discovery' && <section id="discovery" className="scene discovery" aria-label="Scattered butterfly discovery">
+      {factIndex >= 0 && <div key={factIndex} className="wave-fact" style={waveFacts[factIndex].position}><p>{waveFacts[factIndex].text}</p></div>}
+      <div className="gallery-footer discovery-footer">
+        <button id="discoveryBack" className="gallery-home" type="button" aria-label="Back to aligned butterflies" onClick={gather}><BackIcon /></button>
+        <div className="gallery-instructions">
+          <span>Wave to Play and Discover <HintIcon name="wave" /></span>
+        </div>
+        <button id="discoveryAbout" className="gallery-about" type="button" aria-label="About" onClick={startAbout}><AboutMark /></button>
+      </div>
+    </section>}
+    {scene === 'about' && <About index={aboutIndex} onBack={gather} onNext={advanceAbout} />}
     {scene === 'detail' && <Detail item={selected} butterflies={butterflies} onBack={() => show('gallery')} onMove={moveDetail} onSelect={setSelected} onAbout={startAbout} />}
   </main>;
 }

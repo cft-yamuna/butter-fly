@@ -5,6 +5,10 @@
   --muted: #666963;
   --line: #cfc9bf;
   --accent: #975b42;
+  /* Matches flat butterfly images to the lighter 3D flight render (ACES tone mapping,
+     exposure 1.18, emissive glow) so brightness is the same on every screen. */
+  --scene-dim: .9; /* overall brightness for every screen, 3D and flat alike */
+  --wing-filter: brightness(1.7) contrast(.9) saturate(.8) brightness(var(--scene-dim));
   font-family: 'Segoe UI', Tahoma, sans-serif;
 }
 
@@ -18,12 +22,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 h1, h2, p { margin: 0; }
 
 .installation { position: relative; width: 100vw; height: 100dvh; overflow: hidden; background: radial-gradient(ellipse at 58% 43%, #e7e3db, var(--paper) 67%); }
-.installation[data-scene="ambient"], .installation[data-scene="about"] { background: #000; }
+.installation[data-scene="ambient"], .installation[data-scene="discovery"], .installation[data-scene="about"] { background: #000; }
 #flightCanvas { position: absolute; inset: 0; z-index: 1; width: 100%; height: 100%; overflow: hidden; pointer-events: none; }
-.flight-webgl { display: block; width: 100%; height: 100%; }
+.flight-webgl { display: block; width: 100%; height: 100%; filter: brightness(var(--scene-dim)); }
 .scene { position: relative; z-index: 2; width: 100%; height: 100%; animation: scene-enter .7s ease-out both; }
 
-.ambient { cursor: grab; touch-action: none; }
+.ambient { position: absolute; inset: 0; cursor: grab; touch-action: none; }
 .ambient:active { cursor: grabbing; }
 .ambient-error { position: absolute; left: 3vw; bottom: 3vh; color: #fff; font-size: 16px; }
 .wave-fact { position: absolute; z-index: 3; padding: clamp(10px, 1.4vw, 28px); color: #fff; text-align: center; pointer-events: none; animation: wave-fact-enter .65s ease-out both; }
@@ -31,30 +35,45 @@ h1, h2, p { margin: 0; }
 
 
 .gallery { display: flex; flex-direction: column; background: #000; color: #fff; animation: none; }
+.discovery { z-index: 3; display: flex; flex-direction: column; justify-content: flex-end; background: transparent; color: #fff; animation: none; }
+.discovery { pointer-events: none; }
+.discovery-footer { flex-shrink: 0; pointer-events: auto; }
 .gallery-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .gallery-viewport { position: absolute; inset: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior: contain; padding: clamp(90px, 18vh, 200px) 0 2vh; }
 .gallery-viewport::-webkit-scrollbar { display: none; }
 .gallery-grid { display: grid; grid-auto-flow: column; grid-template-rows: repeat(4, minmax(0, 1fr)); grid-auto-columns: calc(100vw / 14); width: max-content; height: 100%; }
 .butterfly-tile { display: grid; place-items: center; width: 100%; height: 100%; padding: clamp(2px, .36vw, 7px); border: 0; background: transparent; }
-.butterfly-tile img { display: block; width: 100%; height: 100%; max-height: 160px; object-fit: contain; transition: transform .25s ease; }
-.butterfly-tile:hover img, .butterfly-tile:focus-visible img { transform: scale(1.12); }
-.gallery-arrow { position: absolute; z-index: 3; top: 59%; width: clamp(30px, 3.3vw, 64px); height: clamp(40px, 5vw, 84px); padding: 0; transform: translateY(-50%); border: 0; background: #0008; color: #c5c5c5; font-size: clamp(24px, 2.9vw, 55px); line-height: 1; }
-.gallery-arrow:hover { color: #fff; }
+/* The 3D flight render (ACES tone mapping, exposure 1.18, emissive glow) shows the wings much
+   lighter than the raw PNGs. Lift the tiles to match so landing on the gallery doesn't dim. */
+.butterfly-tile img { display: block; width: 100%; height: 100%; max-height: 160px; object-fit: contain; filter: var(--wing-filter); transition: transform .25s ease; }
+/* Idle → gallery: the flight scene sits on top while its butterflies land on the (hidden)
+   tiles, then crossfades into the real gallery underneath. */
+.installation[data-landing] .ambient { z-index: 3; pointer-events: none; transition: opacity .7s ease; }
+/* Sequential, not simultaneous: the tiles fade in first underneath the still-opaque flight
+   layer, then the flight layer fades out over a fully visible gallery. Fading both at once
+   leaves each ~50% opaque mid-way, which reads as the whole screen dimming. */
+.installation[data-landing="reveal"] .ambient { opacity: 0; transition-delay: .7s; }
+.gallery .butterfly-tile img, .gallery .gallery-arrow, .gallery .gallery-footer { transition: transform .25s ease, opacity .7s ease; }
+.gallery.landing-flying .butterfly-tile img, .gallery.landing-flying .gallery-arrow, .gallery.landing-flying .gallery-footer { opacity: 0; }
+.gallery.landing-flying .butterfly-tile, .gallery.landing-reveal .butterfly-tile { pointer-events: none; }
+.butterfly-tile:hover img,.butterfly-tile:focus-visible img { transform: scale(1.12); }
+.gallery-arrow { position: absolute; z-index: 3; top: 59%; width: clamp(20px, 2.6vw, 50px); height: clamp(29px, 3.75vw, 72px); padding: 0; transform: translateY(-50%); border: 0; background: none; }
+.gallery-arrow svg { display: block; width: 100%; height: 100%; }
+.gallery-arrow:hover svg path { stroke: #b0b0b0; }
 .gallery-arrow-left { left: 2vw; }
 .gallery-arrow-right { right: 2vw; }
-.gallery-footer { display: flex; flex: 0 0 clamp(85px, 16.7vh, 180px); align-items: center; gap: clamp(14px, 1.5vw, 30px); padding: 0 2.5vw; border-top: 1px solid #363636; }
-.gallery-home { width: clamp(42px, 4.8vw, 92px); height: clamp(24px, 2.6vw, 50px); padding: 0; border: 0; border-radius: 999px; background: #dedede; color: #252525; font-size: clamp(20px, 2vw, 38px); line-height: 1; }
-.gallery-home:hover { background: #fff; }
+.gallery-footer { display: flex; flex: 0 0 clamp(85px, 16.7vh, 180px); align-items: center; gap: clamp(14px, 1.5vw, 30px); padding: 0 2.5vw; }
+.gallery-home { width: clamp(42px, 5vw, 97px); padding: 0; border: 0; background: none; line-height: 0; }
+.back-icon { display: block; width: 100%; height: auto; }
+.gallery-home:hover .back-icon { filter: brightness(1.15); }
 .gallery-instructions { display: flex; align-items: center; gap: clamp(14px, 1.8vw, 35px); color: #c8c8c8; font-size: clamp(7px, .68vw, 13px); white-space: nowrap; }
 .gallery-instructions span { display: flex; align-items: center; gap: 9px; }
-.gallery-instructions b { color: #fff; font-size: clamp(11px, 1.25vw, 24px); font-weight: 400; }
+.hint-icon { display: block; width: auto; height: clamp(10px, 1.12vw, 22px); }
 .gallery-about { width: clamp(38px, 4.2vw, 80px); height: clamp(32px, 3.7vw, 70px); margin-left: auto; padding: 0; border: 0; background: transparent; opacity: 1; }
-.gallery-about svg { display: block; width: 100%; height: 100%; }
+.gallery-about .about-icon { display: block; width: 100%; height: 100%; object-fit: contain; }
 .gallery-about:hover { transform: scale(1.08); }
 
-.about { overflow: hidden; background: #000; color: #fff; cursor: pointer; animation: none; }
-.about-butterflies { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.about-butterflies img { position: absolute; height: auto; opacity: .93; animation: about-flight var(--duration) linear infinite; }
+.about { overflow: hidden; background: transparent; color: #fff; cursor: pointer; animation: none; }
 .about-copy { position: absolute; z-index: 1; top: 50%; left: 50%; display: grid; place-items: center; width: min(54vw, 1000px); min-height: clamp(150px, 28vh, 330px); padding: clamp(20px, 3vw, 60px); transform: translate(-50%, -50%); border: 1px solid #ffffff20; border-radius: clamp(28px, 4vw, 70px); background: #000b; text-align: center; pointer-events: none; animation: about-reveal .65s ease-out both; }
 .about-copy-intro { min-height: 100px; }
 .about-copy h2 { font: 400 clamp(20px, 2vw, 38px)/1.2 'Segoe UI', sans-serif; }
@@ -64,17 +83,27 @@ h1, h2, p { margin: 0; }
 .about-dots span { width: 8px; height: 8px; border-radius: 50%; background: #777; }
 .about-dots span.active { background: #fff; }
 .about-mark { position: absolute; z-index: 2; right: 2.5vw; bottom: 4vh; width: clamp(38px, 4.2vw, 80px); height: clamp(32px, 3.7vw, 70px); pointer-events: none; }
-.about-mark svg { display: block; width: 100%; height: 100%; }
+.about-mark .about-icon { display: block; width: 100%; height: 100%; object-fit: contain; }
 
 .detail { display: flex; flex-direction: column; background: #000; color: #fff; animation: none; }
 .detail-main { display: grid; grid-template-columns: 38% 62%; flex: 1; min-height: 0; }
-.detail-feature { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: clamp(25px, 4vh, 60px) clamp(22px, 2.7vw, 55px) 5vh; border-right: 1px solid #3b3b3b; touch-action: pan-y; }
+.detail-feature { display: flex; flex-direction: column; align-items: center; min-width: 0; padding: clamp(25px, 4vh, 60px) clamp(22px, 2.7vw, 55px) 5vh; touch-action: pan-y; }
 .detail-art { display: grid; flex: 1; place-items: center; width: 100%; min-height: 0; }
-.detail-art img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; }
+.detail-art img { position: absolute; inset: 0; display: block; width: 100%; height: 100%; object-fit: contain; filter: var(--wing-filter); }
+.detail-flap { position: absolute; inset: 0; perspective: 1400px; transform-style: preserve-3d; animation: detail-hover 3.2s ease-in-out infinite; }
+.detail-wing { transform-origin: 50% 50%; backface-visibility: visible; will-change: transform; }
+.detail-wing-left { clip-path: inset(0 50% 0 0); animation: detail-flap-left 2.8s ease-in-out infinite; }
+.detail-wing-right { clip-path: inset(0 0 0 50%); animation: detail-flap-right 2.8s ease-in-out infinite; }
+/* 1.8s flap (0-64%), then ~1s rest with wings open */
+@keyframes detail-flap-left { 0%, 64%, 100% { transform: rotateY(0deg); } 32% { transform: rotateY(58deg); } }
+@keyframes detail-flap-right { 0%, 64%, 100% { transform: rotateY(0deg); } 32% { transform: rotateY(-58deg); } }
+@keyframes detail-hover { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
+@media (prefers-reduced-motion: reduce) { .detail-flap, .detail-wing { animation: none; } }
 .detail-art, .detail-feature-caption, .detail-dots { position: relative; top: 7vh; }
 .detail-feature-caption { display: grid; grid-template-columns: clamp(32px, 4vw, 76px) 1fr clamp(32px, 4vw, 76px); align-items: center; width: 100%; }
-.detail-step { padding: 0; border: 0; background: none; color: #a5a5a5; font-size: clamp(22px, 2.5vw, 48px); line-height: 1; }
-.detail-step:hover { color: #fff; }
+.detail-step { display: grid; place-items: center; padding: 0; border: 0; background: none; line-height: 0; }
+.detail-step img { display: block; width: auto; height: clamp(22px, 2.7vw, 52px); }
+.detail-step:hover img { filter: brightness(1.5); }
 .detail-story { text-align: center; }
 .detail-story h2 { margin-bottom: .8vh; font-size: clamp(13px, 1.2vw, 24px); font-weight: 600; }
 .detail-story p { max-width: 360px; margin: auto; color: #e0e0e0; font-size: clamp(10px, .78vw, 16px); line-height: 1.3; }
@@ -88,24 +117,29 @@ h1, h2, p { margin: 0; }
 .detail-materials p { max-width: 660px; font-size: clamp(10px, .92vw, 19px); line-height: 1.3; }
 .detail-thumbnails { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); grid-auto-rows: clamp(52px, 12.2vh, 132px); gap: .35vw .7vw; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .detail-thumbnails::-webkit-scrollbar { display: none; }
+.detail-thumbnails-wrap { position: relative; display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.detail-thumbnails-wrap .detail-thumbnails { flex: 1; }
+/* fade the last visible row into black with a scroll prompt while more thumbnails sit below */
+.detail-thumbnails-wrap::after { content: ""; position: absolute; right: 0; bottom: 0; left: 0; height: clamp(70px, 16vh, 170px); background: linear-gradient(to bottom, #0000, #000 82%); opacity: 0; pointer-events: none; transition: opacity .35s ease; }
+.detail-scroll-hint { position: absolute; z-index: 1; bottom: clamp(6px, 1.4vh, 18px); left: 50%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: #c8c8c8; font: inherit; font-size: clamp(9px, .72vw, 14px); white-space: nowrap; opacity: 0; pointer-events: none; transform: translateX(-50%); transition: opacity .35s ease; }
+.detail-scroll-hint b { color: #fff; font-weight: 400; }
+.detail-scroll-hint svg { width: clamp(11px, .8vw, 16px); fill: none; stroke: #fff; stroke-width: 1.4; animation: scroll-hint-bob 1.8s ease-in-out infinite; }
+.detail-thumbnails-wrap.more-below::after, .detail-thumbnails-wrap.more-below .detail-scroll-hint { opacity: 1; }
+.detail-thumbnails-wrap.more-below .detail-scroll-hint { pointer-events: auto; }
+@keyframes scroll-hint-bob { 50% { transform: translateY(3px); } }
+@media (prefers-reduced-motion: reduce) { .detail-scroll-hint svg { animation: none; } }
 .detail-thumbnail { display: grid; place-items: center; min-width: 0; padding: 1px; border: 1px solid transparent; background: transparent; }
-.detail-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.detail-thumbnail img { display: block; width: 100%; height: 100%; object-fit: contain; filter: var(--wing-filter); }
 .detail-thumbnail:hover img { transform: scale(1.08); }
 .detail-footer { width: 100%; }
 
 @keyframes scene-enter { from { opacity: 0; } to { opacity: 1; } }
 @keyframes wave-fact-enter { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
 @keyframes about-reveal { from { opacity: 0; transform: translate(-50%, -47%); } to { opacity: 1; transform: translate(-50%, -50%); } }
-@keyframes about-flight {
-  0%, 100% { transform: translate(-50%, -50%) rotate(var(--angle)); }
-  25% { transform: translate(-50%, -50%) translate(var(--drift-x), calc(var(--drift-y) * -1)) rotate(calc(var(--angle) + 12deg)); }
-  50% { transform: translate(-50%, -50%) translate(calc(var(--drift-x) * -1), calc(var(--drift-y) * -1.5)) rotate(calc(var(--angle) - 10deg)); }
-  75% { transform: translate(-50%, -50%) translate(calc(var(--drift-x) * -0.6), var(--drift-y)) rotate(calc(var(--angle) + 8deg)); }
-}
 @media (max-width: 700px) {
   .gallery-viewport { padding-top: 10vh; padding-bottom: 3vh; }
   .detail-main { grid-template-columns: 1fr; grid-template-rows: 46% 54%; }
-  .detail-feature { padding: 10px 5vw 0; border-right: 0; border-bottom: 1px solid #3b3b3b; }
+  .detail-feature { padding: 10px 5vw 0; }
   .detail-art, .detail-feature-caption, .detail-dots { top: 0; }
   .detail-story p { max-width: 60vw; }
   .detail-collection { padding: 15px 4vw 0; }

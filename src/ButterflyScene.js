@@ -74,25 +74,58 @@ function createWingMaterial(atlas) {
     metalness: .015,
     clearcoat: .12,
     clearcoatRoughness: .72,
-    sheen: .3,
+    sheen: .15,
     sheenRoughness: .8,
-    sheenColor: new THREE.Color(0x91a7ba)
+    sheenColor: new THREE.Color(0xf2e6d8)
   });
 
   material.onBeforeCompile = shader => {
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 atlasRect;\nvarying vec4 vAtlasRect;')
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtlasRect = atlasRect;');
+      .replace('#include <common>', '#include <common>\nattribute vec4 atlasRect;\nattribute float flatShade;\nvarying vec4 vAtlasRect;\nvarying float vFlatShade;')
+      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtlasRect = atlasRect;\nvFlatShade = flatShade;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec4 vAtlasRect;')
+      .replace('#include <common>', `#include <common>
+        varying vec4 vAtlasRect;
+        varying float vFlatShade;
+        // Same as the gallery's CSS --wing-filter (brightness(1.7) contrast(.9) saturate(.8),
+        // in sRGB, clamped per step). The shared brightness(--scene-dim) is applied by CSS to
+        // the whole canvas, just like to the flat images.
+        vec3 galleryWing(vec3 c) {
+          c = clamp(c * 1.7, 0.0, 1.0);
+          c = clamp((c - .5) * .9 + .5, 0.0, 1.0);
+          const float s = .8;
+          mat3 saturation = mat3(
+            .213 + .787 * s, .213 - .213 * s, .213 - .213 * s,
+            .715 - .715 * s, .715 + .285 * s, .715 - .715 * s,
+            .072 - .072 * s, .072 - .072 * s, .072 + .928 * s
+          );
+          return clamp(saturation * c, 0.0, 1.0);
+        }
+      `)
       .replace('#include <map_fragment>', `
+        vec3 wingTexel = vec3(1.0);
         #ifdef USE_MAP
+          // The atlas is sampled as raw sRGB (filtered in sRGB like the browser scales the
+          // gallery <img>), then decoded to linear here for the lit 3D shading.
           vec4 sampledDiffuseColor = texture2D(map, vMapUv * vAtlasRect.zw + vAtlasRect.xy);
-          diffuseColor *= sampledDiffuseColor;
+          wingTexel = sampledDiffuseColor.rgb;
+          diffuseColor *= sRGBTransferEOTF(sampledDiffuseColor);
         #endif
+      `)
+      // Landing on / taking off from a gallery tile: blend from lit 3D shading to the exact
+      // look of the flat gallery image, so the hand-over shows no change in contrast.
+      .replace('#include <colorspace_fragment>', `
+        #include <colorspace_fragment>
+        gl_FragColor.rgb = mix(gl_FragColor.rgb, galleryWing(wingTexel), vFlatShade);
+      `)
+      // A little of the wing's own colour glows through, so a wing turned away from
+      // the lights keeps its pattern instead of going black or picking up the rim tint.
+      .replace('#include <emissivemap_fragment>', `
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance += diffuseColor.rgb * .42;
       `);
   };
-  material.customProgramCacheKey = () => 'butterfly-atlas';
+  material.customProgramCacheKey = () => 'butterfly-atlas-flat';
   return material;
 }
 
@@ -105,6 +138,7 @@ export default class ButterflyScene {
     this.root = new THREE.Object3D();
     this.wing = new THREE.Object3D();
     this.matrix = new THREE.Matrix4();
+    this.bodyScale = new THREE.Matrix4();
     this.color = new THREE.Color();
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
@@ -120,11 +154,15 @@ export default class ButterflyScene {
     this.camera = new THREE.PerspectiveCamera(38, 1, .1, 2500);
     this.camera.position.z = 900;
 
-    this.scene.add(new THREE.HemisphereLight(0xdcecff, 0x21170f, 2.25));
+    this.scene.add(new THREE.HemisphereLight(0xfff8f0, 0x3a2e24, 2.1));
     const key = new THREE.DirectionalLight(0xffedda, 3.1);
     key.position.set(-350, 500, 700);
     this.scene.add(key);
-    const rim = new THREE.DirectionalLight(0x8bbcff, 1.8);
+    // Fill from below/behind so undersides are lit too; neutral so wings keep true colour.
+    const fill = new THREE.DirectionalLight(0xfff2e4, 1.1);
+    fill.position.set(250, -400, 500);
+    this.scene.add(fill);
+    const rim = new THREE.DirectionalLight(0xfff4e8, 1.2);
     rim.position.set(450, -150, -350);
     this.scene.add(rim);
 
@@ -145,7 +183,9 @@ export default class ButterflyScene {
     this.atlasCanvas.height = size;
     this.atlasContext = this.atlasCanvas.getContext('2d');
     this.atlas = new THREE.CanvasTexture(this.atlasCanvas);
-    this.atlas.colorSpace = THREE.SRGBColorSpace;
+    // Decoded to linear in the shader (see createWingMaterial), so mipmaps/filtering
+    // average in sRGB exactly like the browser does for the flat gallery images.
+    this.atlas.colorSpace = THREE.NoColorSpace;
     this.atlas.anisotropy = Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
 
     this.flyers.forEach((flyer, index) => {
@@ -184,6 +224,11 @@ export default class ButterflyScene {
     this.rightWings = new THREE.InstancedMesh(createWingGeometry(1), material, count);
     this.leftWings.geometry.setAttribute('atlasRect', this.atlasAttribute);
     this.rightWings.geometry.setAttribute('atlasRect', this.atlasAttribute);
+    this.flatShades = new Float32Array(count);
+    this.flatAttribute = new THREE.InstancedBufferAttribute(this.flatShades, 1);
+    this.flatAttribute.setUsage(THREE.DynamicDrawUsage);
+    this.leftWings.geometry.setAttribute('flatShade', this.flatAttribute);
+    this.rightWings.geometry.setAttribute('flatShade', this.flatAttribute);
 
     const bodyMaterial = new THREE.MeshStandardMaterial({ color: 0x211b16, roughness: .82, metalness: .03 });
     this.bodies = new THREE.InstancedMesh(createBodyGeometry(), bodyMaterial, count);
@@ -210,7 +255,7 @@ export default class ButterflyScene {
     const { root, wing, matrix } = this;
     for (let index = 0; index < this.flyers.length; index++) {
       const flyer = this.flyers[index];
-      if (!flyer.image.complete || !flyer.image.naturalWidth) {
+      if (flyer.hidden || !flyer.image.complete || !flyer.image.naturalWidth) {
         this.leftWings.setMatrixAt(index, HIDDEN_MATRIX);
         this.rightWings.setMatrixAt(index, HIDDEN_MATRIX);
         this.bodies.setMatrixAt(index, HIDDEN_MATRIX);
@@ -219,17 +264,17 @@ export default class ButterflyScene {
 
       const width = flyer.renderedWidth;
       const height = flyer.renderedHeight;
-      const depth = flyer.depth * this.unit;
+      const depth = flyer.renderedDepth * this.unit + (flyer.renderedLayer || 0) * this.camera.position.z;
       const perspective = (this.camera.position.z - depth) / this.camera.position.z;
       root.position.set(
         (flyer.x - .5) * this.worldWidth * perspective,
         (.5 - flyer.y) * this.worldHeight * perspective - flyer.renderedBob * this.unit,
         depth
       );
-      root.scale.set(width * this.unit * perspective, height * this.unit * perspective, width * this.unit * perspective);
+      root.scale.set(width * this.unit, height * this.unit, width * this.unit);
       root.rotation.set(
         THREE.MathUtils.degToRad(flyer.renderedPitch),
-        flyer.bank,
+        flyer.renderedBank,
         -(flyer.angle + Math.PI / 2 + flyer.tilt),
         'ZYX'
       );
@@ -244,9 +289,21 @@ export default class ButterflyScene {
       wing.updateMatrix();
       matrix.multiplyMatrices(root.matrix, wing.matrix);
       this.rightWings.setMatrixAt(index, matrix);
-      this.bodies.setMatrixAt(index, root.matrix);
+      // The flat gallery image has no 3D body, so it shrinks away early in a landing (and
+      // grows back on take-off) instead of vanishing at the hand-over.
+      const bodyScale = Number.isFinite(flyer.bodyScale) ? flyer.bodyScale : 1;
+      if (bodyScale <= .001) this.bodies.setMatrixAt(index, HIDDEN_MATRIX);
+      else {
+        this.bodyScale.makeScale(bodyScale, bodyScale, bodyScale);
+        matrix.multiplyMatrices(root.matrix, this.bodyScale);
+        this.bodies.setMatrixAt(index, matrix);
+      }
+      this.flatShades[index] = flyer.flatShade || 0;
 
-      const brightness = time < flyer.exciteUntil || flyer.dragging ? 1 : flyer.opacity;
+      // Distant layers fade into the dark like haze over water.
+      const farness = Math.max(0, Math.min(1, -(flyer.renderedLayer || 0) / 1.35));
+      const haze = 1 - farness * .62;
+      const brightness = (time < flyer.exciteUntil || flyer.dragging ? 1 : flyer.opacity) * haze;
       this.color.setScalar(brightness);
       this.leftWings.setColorAt(index, this.color);
       this.rightWings.setColorAt(index, this.color);
@@ -255,6 +312,7 @@ export default class ButterflyScene {
     this.leftWings.instanceMatrix.needsUpdate = true;
     this.rightWings.instanceMatrix.needsUpdate = true;
     this.bodies.instanceMatrix.needsUpdate = true;
+    this.flatAttribute.needsUpdate = true;
     if (this.leftWings.instanceColor) this.leftWings.instanceColor.needsUpdate = true;
     if (this.rightWings.instanceColor) this.rightWings.instanceColor.needsUpdate = true;
     this.atlasAttribute.needsUpdate = true;
