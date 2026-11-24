@@ -1,0 +1,1018 @@
+[
+  {
+    "id": "yw-mira",
+    "name": "Mira",
+    "code": "YW-02",
+    "category": "yw",
+    "image": "assets/butterflies/yw-mira.webp",
+    "featured": true
+  },
+  {
+    "id": "yw-rubi",
+    "name": "Rubi",
+    "code": "YW-01",
+    "category": "yw",
+    "image": "assets/butterflies/yw-rubi.webp",
+    "featured": true
+  },
+  {
+    "id": "yw-01",
+    "name": "Butterfly 01",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-01.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-02",
+    "name": "Butterfly 02",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-02.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-03",
+    "name": "Butterfly 03",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-03.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-04",
+    "name": "Butterfly 04",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-04.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-05",
+    "name": "Butterfly 05",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-05.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-06",
+    "name": "Butterfly 06",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-06.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-07",
+    "name": "Butterfly 07",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-07.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-08",
+    "name": "Butterfly 08",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-08.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-09",
+    "name": "Butterfly 09",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-09.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-10",
+    "name": "Butterfly 10",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-10.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-11",
+    "name": "Butterfly 11",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-11.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-12",
+    "name": "Butterfly 12",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-12.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-13",
+    "name": "Butterfly 13",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-13.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-14",
+    "name": "Butterfly 14",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-14.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-16",
+    "name": "Butterfly 16",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-16.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-18",
+    "name": "Butterfly 18",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-18.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-19",
+    "name": "Butterfly 19",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-19.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-20",
+    "name": "Butterfly 20",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-20.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-21",
+    "name": "Butterfly 21",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-21.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-22",
+    "name": "Butterfly 22",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-22.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-23",
+    "name": "Butterfly 23",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-23.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-24",
+    "name": "Butterfly 24",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-24.webp",
+    "featured": false
+  },
+  {
+    "id": "yw-25",
+    "name": "Butterfly 25",
+    "code": "",
+    "category": "yw",
+    "image": "assets/butterflies/yw-25.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-leela",
+    "name": "Leela",
+    "code": "HW-01",
+    "category": "hw",
+    "image": "assets/butterflies/hw-leela.webp",
+    "featured": true
+  },
+  {
+    "id": "hw-maya",
+    "name": "Maya",
+    "code": "HW-03",
+    "category": "hw",
+    "image": "assets/butterflies/hw-maya.webp",
+    "featured": true
+  },
+  {
+    "id": "hw-nora",
+    "name": "Nora",
+    "code": "HW-02",
+    "category": "hw",
+    "image": "assets/butterflies/hw-nora.webp",
+    "featured": true
+  },
+  {
+    "id": "hw-01",
+    "name": "Butterfly 01",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-01.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-02",
+    "name": "Butterfly 02",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-02.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-03",
+    "name": "Butterfly 03",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-03.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-05",
+    "name": "Butterfly 05",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-05.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-09",
+    "name": "Butterfly 09",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-09.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-11",
+    "name": "Butterfly 11",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-11.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-13",
+    "name": "Butterfly 13",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-13.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-14",
+    "name": "Butterfly 14",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-14.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-15",
+    "name": "Butterfly 15",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-15.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-16",
+    "name": "Butterfly 16",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-16.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-17",
+    "name": "Butterfly 17",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-17.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-18",
+    "name": "Butterfly 18",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-18.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-19",
+    "name": "Butterfly 19",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-19.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-20",
+    "name": "Butterfly 20",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-20.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-21",
+    "name": "Butterfly 21",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-21.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-22",
+    "name": "Butterfly 22",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-22.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-23",
+    "name": "Butterfly 23",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-23.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-24",
+    "name": "Butterfly 24",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-24.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-25",
+    "name": "Butterfly 25",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-25.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-27",
+    "name": "Butterfly 27",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-27.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-29",
+    "name": "Butterfly 29",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-29.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-30",
+    "name": "Butterfly 30",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-30.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-31",
+    "name": "Butterfly 31",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-31.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-32",
+    "name": "Butterfly 32",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-32.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-33",
+    "name": "Butterfly 33",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-33.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-34",
+    "name": "Butterfly 34",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-34.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-35",
+    "name": "Butterfly 35",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-35.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-36",
+    "name": "Butterfly 36",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-36.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-37",
+    "name": "Butterfly 37",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-37.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-38",
+    "name": "Butterfly 38",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-38.webp",
+    "featured": false
+  },
+  {
+    "id": "hw-39",
+    "name": "Butterfly 39",
+    "code": "",
+    "category": "hw",
+    "image": "assets/butterflies/hw-39.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-netti",
+    "name": "Netti",
+    "code": "PW-01",
+    "category": "pw",
+    "image": "assets/butterflies/pw-netti.webp",
+    "featured": true
+  },
+  {
+    "id": "pw-pico",
+    "name": "Pico",
+    "code": "PW-03",
+    "category": "pw",
+    "image": "assets/butterflies/pw-pico.webp",
+    "featured": true
+  },
+  {
+    "id": "pw-vitra",
+    "name": "Vitra",
+    "code": "PW-02",
+    "category": "pw",
+    "image": "assets/butterflies/pw-vitra.webp",
+    "featured": true
+  },
+  {
+    "id": "pw-01",
+    "name": "Butterfly 01",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-01.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-02",
+    "name": "Butterfly 02",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-02.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-03",
+    "name": "Butterfly 03",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-03.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-04",
+    "name": "Butterfly 04",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-04.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-05",
+    "name": "Butterfly 05",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-05.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-06",
+    "name": "Butterfly 06",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-06.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-07",
+    "name": "Butterfly 07",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-07.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-08",
+    "name": "Butterfly 08",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-08.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-09",
+    "name": "Butterfly 09",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-09.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-10",
+    "name": "Butterfly 10",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-10.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-11",
+    "name": "Butterfly 11",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-11.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-14",
+    "name": "Butterfly 14",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-14.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-15",
+    "name": "Butterfly 15",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-15.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-16",
+    "name": "Butterfly 16",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-16.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-17",
+    "name": "Butterfly 17",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-17.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-18",
+    "name": "Butterfly 18",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-18.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-19",
+    "name": "Butterfly 19",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-19.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-20",
+    "name": "Butterfly 20",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-20.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-21",
+    "name": "Butterfly 21",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-21.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-22",
+    "name": "Butterfly 22",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-22.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-23",
+    "name": "Butterfly 23",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-23.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-24",
+    "name": "Butterfly 24",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-24.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-25",
+    "name": "Butterfly 25",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-25.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-26",
+    "name": "Butterfly 26",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-26.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-27",
+    "name": "Butterfly 27",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-27.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-28",
+    "name": "Butterfly 28",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-28.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-29",
+    "name": "Butterfly 29",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-29.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-30",
+    "name": "Butterfly 30",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-30.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-32",
+    "name": "Butterfly 32",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-32.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-33",
+    "name": "Butterfly 33",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-33.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-34",
+    "name": "Butterfly 34",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-34.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-35",
+    "name": "Butterfly 35",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-35.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-36",
+    "name": "Butterfly 36",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-36.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-37",
+    "name": "Butterfly 37",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-37.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-38",
+    "name": "Butterfly 38",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-38.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-39",
+    "name": "Butterfly 39",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-39.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-40",
+    "name": "Butterfly 40",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-40.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-41",
+    "name": "Butterfly 41",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-41.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-42",
+    "name": "Butterfly 42",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-42.webp",
+    "featured": false
+  },
+  {
+    "id": "pw-43",
+    "name": "Butterfly 43",
+    "code": "",
+    "category": "pw",
+    "image": "assets/butterflies/pw-43.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-sia",
+    "name": "Sia",
+    "code": "FW-01",
+    "category": "fw",
+    "image": "assets/butterflies/fw-sia.webp",
+    "featured": true
+  },
+  {
+    "id": "fw-01",
+    "name": "Butterfly 01",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-01.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-02",
+    "name": "Butterfly 02",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-02.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-03",
+    "name": "Butterfly 03",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-03.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-04",
+    "name": "Butterfly 04",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-04.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-05",
+    "name": "Butterfly 05",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-05.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-06",
+    "name": "Butterfly 06",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-06.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-07",
+    "name": "Butterfly 07",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-07.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-08",
+    "name": "Butterfly 08",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-08.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-09",
+    "name": "Butterfly 09",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-09.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-10",
+    "name": "Butterfly 10",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-10.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-11",
+    "name": "Butterfly 11",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-11.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-12",
+    "name": "Butterfly 12",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-12.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-15",
+    "name": "Butterfly 15",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-15.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-16",
+    "name": "Butterfly 16",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-16.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-17",
+    "name": "Butterfly 17",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-17.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-18",
+    "name": "Butterfly 18",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-18.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-19",
+    "name": "Butterfly 19",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-19.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-20",
+    "name": "Butterfly 20",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-20.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-21",
+    "name": "Butterfly 21",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-21.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-22",
+    "name": "Butterfly 22",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-22.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-23",
+    "name": "Butterfly 23",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-23.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-24",
+    "name": "Butterfly 24",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-24.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-25",
+    "name": "Butterfly 25",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-25.webp",
+    "featured": false
+  },
+  {
+    "id": "fw-26",
+    "name": "Butterfly 26",
+    "code": "",
+    "category": "fw",
+    "image": "assets/butterflies/fw-26.webp",
+    "featured": false
+  }
+]

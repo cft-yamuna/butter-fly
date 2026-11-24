@@ -1,4 +1,8 @@
 node_modules/
 dist/
-public/
 *.pdf
+
+# public/: track only the runtime assets the app loads (WebP butterflies, icons, manifest).
+# The raw PNG scans (~4 GB) stay out of git; scripts/build_assets.py regenerates assets from them.
+public/*
+!public/assets/
