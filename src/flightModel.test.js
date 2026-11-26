@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceFlyer, createFlightProfile, scatterFlyers, updateChases } from './flightModel.js';
+import { advanceFlyer, createFlightProfile, DEPTH_NEAR, gatheringSpots, scatterFlyers, updateChases } from './flightModel.js';
 
 function seededRandom(seed) {
   return () => {
@@ -167,32 +167,32 @@ test('the wings sweep forward on the downstroke and back on the upstroke', () =>
   assert.ok(mean(bottom) > mean(top) + .15, `sweep ${mean(top)} at the top vs ${mean(bottom)} at the bottom`);
 });
 
-// Observed: between beats butterflies briefly glide with their wings almost closed on the back.
-test('butterflies sometimes pause between beats with wings closed over the back', () => {
-  let longest = 0;
-  for (let seed = 1; seed <= 4; seed++) {
-    const samples = fly(makeFlyer({ style: 'glider' }, seed), 6, { random: seededRandom(seed) });
-    let run = 0;
-    for (const sample of samples) {
-      run = sample.fold > 1.2 ? run + 1 : 0;
-      longest = Math.max(longest, run);
+// Moving, a butterfly always beats its wings: no glides on held wings, no pauses with the
+// wings held over the back.
+test('flying butterflies never glide or hold their wings between beats', () => {
+  for (let seed = 1; seed <= 8; seed++) {
+    const flyer = makeFlyer({ modeTime: .4 }, seed * 7 + 3);
+    const samples = fly(flyer, 30, { fps: 60, random: seededRandom(seed) });
+    assert.ok(samples.every(sample => sample.mode !== 'glide'), `${flyer.style} glided`);
+    for (let start = 0; start + 30 <= samples.length; start += 10) {
+      const folds = samples.slice(start, start + 30).map(sample => sample.fold);
+      const swing = Math.max(...folds) - Math.min(...folds);
+      assert.ok(swing > .5, `${flyer.style} (seed ${seed}) wings only moved ${swing.toFixed(2)} rad in half a second`);
     }
   }
-  // A slow stroke alone lingers ~80 ms near the top; a real pause holds the wings longer.
-  assert.ok(longest / 120 >= .15, `wings never held closed longer than ${(longest / 120 * 1000).toFixed(0)} ms`);
 });
-
-test('a gliding butterfly holds its wings still and open in a shallow V', () => {
+test('a gliding butterfly keeps its wings open in a V, rocking them gently', () => {
   const flyer = makeFlyer({ mode: 'glide', modeTime: 100 });
   fly(flyer, .4);
-  const held = fly(flyer, .5, { start: .4 }).map(sample => sample.fold);
+  const held = fly(flyer, 2, { start: .4 }).map(sample => sample.fold);
   const spread = Math.max(...held) - Math.min(...held);
   const mean = held.reduce((sum, value) => sum + value, 0) / held.length;
-  assert.ok(spread < .08, `wings still moving by ${spread} rad while gliding`);
+  assert.ok(spread > .12 && spread < .3, `gliding wings move by ${spread.toFixed(2)} rad: should rock gently, not beat or freeze`);
   assert.ok(mean > .1 && mean < .7, `glide pose ${mean} rad is not an open V`);
+  assert.ok(Math.min(...held) > 0, 'gliding wings stay above the body');
 });
 
-test('wings never snap, including into and out of glides and pauses', () => {
+test('wings never snap, including into and out of glides and soft flutters', () => {
   const flyer = makeFlyer({ style: 'glider', poweredDuration: .9, glideDuration: .9, hoverDuration: .8, modeTime: .3 }, 31, 150);
   const samples = fly(flyer, 10, { fps: 240 });
   let switches = 0;
@@ -202,7 +202,7 @@ test('wings never snap, including into and out of glides and pauses', () => {
     assert.ok(jump < .12, `wing jumped ${jump} rad in 4 ms (${samples[index - 1].mode} → ${samples[index].mode})`);
   }
   assert.ok(switches >= 4, `only ${switches} flight mode changes in 10 s`);
-  assert.ok(samples.some(sample => sample.mode === 'glide'));
+  assert.ok(samples.some(sample => sample.mode === 'hover'));
 });
 
 // Measured: lift peaks mid-downstroke, thrust near the upstroke and clap.
@@ -220,20 +220,198 @@ test('the clap at the top of each stroke nudges the butterfly gently forward', (
   assert.ok(ratio < 1.22, `the body lurches ${ratio.toFixed(2)}× faster at the clap — not a calm glide`);
 });
 
-test('cruising butterflies drift slowly, about a third of a wingspan a second', () => {
-  const rates = [];
+// Seen from above: the centre of the butterfly is at least half its (perspective) wingspan
+// past an edge, so none of it can be on screen.
+function hidden(sample, size) {
+  const half = size * (sample.extra?.scale ?? 1) * .5;
+  return sample.x < -half || sample.x > 1920 + half || sample.y < -half || sample.y > 1080 + half;
+}
+
+const mean = values => values.reduce((sum, value) => sum + value, 0) / Math.max(1, values.length);
+
+// A bout of full flapping builds speed; a soft flutter carries the butterfly on more
+// slowly; now and then a longer, faster bout.
+test('flapping carries a butterfly further than a soft flutter, and some bouts are faster still', () => {
+  const speeds = { powered: [], burst: [], hover: [] };
+  const overall = [];
   for (let seed = 1; seed <= 12; seed++) {
-    const samples = fly(makeFlyer({}, seed, 110), 4);
-    let path = 0;
-    for (let index = 1; index < samples.length; index++) {
-      path += Math.hypot(samples[index].x - samples[index - 1].x, samples[index].y - samples[index - 1].y);
+    const flyer = makeFlyer({ modeTime: .5 }, seed * 7 + 1, 110);
+    const samples = fly(flyer, 60, { fps: 30, random: seededRandom(seed), record: () => ({ burst: flyer.burst }) });
+    const own = [];
+    for (let index = 61; index < samples.length; index++) {
+      const step = Math.hypot(samples[index].x - samples[index - 1].x, samples[index].y - samples[index - 1].y);
+      const sample = samples[index];
+      if (step > 40 || hidden(sample, 110)) continue; // out of sight, or just come back in
+      const rate = step * 30 / 110;
+      own.push(rate);
+      if (sample.mode === 'hover') speeds.hover.push(rate);
+      else if (sample.mode === 'powered') (sample.extra.burst ? speeds.burst : speeds.powered).push(rate);
     }
-    rates.push(path / 4 / 110);
+    overall.push(mean(own));
   }
-  rates.sort((a, b) => a - b);
-  assert.ok(rates[0] >= .15, `slowest butterfly only covers ${rates[0]} wingspans/s`);
-  assert.ok(rates[6] >= .22 && rates[6] <= .45, `typical butterfly covers ${rates[6]} wingspans/s`);
-  assert.ok(rates[11] <= .75, `fastest butterfly rushes at ${rates[11]} wingspans/s`);
+  assert.ok(speeds.burst.length > 300, `only ${speeds.burst.length} frames of faster flapping`);
+  assert.ok(speeds.hover.length > 300, `only ${speeds.hover.length} frames of soft fluttering`);
+  assert.ok(mean(speeds.powered) > mean(speeds.hover) * 1.2,
+    `flapping ${mean(speeds.powered).toFixed(2)} vs soft flutter ${mean(speeds.hover).toFixed(2)} wingspans/s`);
+  assert.ok(mean(speeds.burst) > mean(speeds.powered) * 1.15,
+    `fast bouts ${mean(speeds.burst).toFixed(2)} vs ordinary flapping ${mean(speeds.powered).toFixed(2)} wingspans/s`);
+  // Still calm: on average well under a wingspan a second.
+  overall.sort((a, b) => a - b);
+  assert.ok(overall[0] >= .2, `slowest butterfly only covers ${overall[0].toFixed(2)} wingspans/s`);
+  assert.ok(overall[6] >= .35 && overall[6] <= .8, `typical butterfly covers ${overall[6].toFixed(2)} wingspans/s`);
+  assert.ok(overall[11] <= 1.1, `fastest butterfly rushes at ${overall[11].toFixed(2)} wingspans/s`);
+});
+
+// Butterflies range across the pond rather than circling one spot: they come in over an
+// edge, cross the scene and fly out of the frame, then come back in somewhere else.
+test('butterflies travel across the pond, leave the frame and come back in from an edge', () => {
+  let exits = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const flyer = makeFlyer({ x: .5, y: .5 }, seed * 13 + 5);
+    const samples = fly(flyer, 150, { fps: 30, random: seededRandom(seed), extra: { layered: true }, record: () => ({ scale: flyer.layerScale }) });
+    const seen = samples.filter(sample => !hidden(sample, flyer.size));
+    const xs = seen.map(sample => sample.x);
+    const ys = seen.map(sample => sample.y);
+    assert.ok(Math.max(...xs) - Math.min(...xs) > 1920 * .5, `seed ${seed} stayed within ${(Math.max(...xs) - Math.min(...xs)).toFixed(0)}px side to side`);
+    assert.ok(Math.max(...ys) - Math.min(...ys) > 1080 * .4, `seed ${seed} stayed within ${(Math.max(...ys) - Math.min(...ys)).toFixed(0)}px up and down`);
+    let own = 0;
+    for (let index = 1; index < samples.length; index++) {
+      const before = samples[index - 1];
+      const after = samples[index];
+      if (Math.hypot(after.x - before.x, after.y - before.y) <= 40) continue;
+      // It only ever moves to its new edge while it is out of sight…
+      assert.ok(hidden(before, flyer.size) && hidden(after, flyer.size),
+        `seed ${seed} jumped from ${before.x.toFixed(0)},${before.y.toFixed(0)} to ${after.x.toFixed(0)},${after.y.toFixed(0)} in view`);
+      // …and soon flies back into view.
+      const back = samples.slice(index, index + 20 * 30).some(sample => !hidden(sample, flyer.size));
+      if (index + 20 * 30 < samples.length) assert.ok(back, `seed ${seed} never came back after leaving at ${(index / 30).toFixed(1)}s`);
+      own++;
+    }
+    assert.ok(own >= 1, `seed ${seed} never left the frame in 150 s`);
+    exits += own;
+  }
+  assert.ok(exits >= 9, `only ${exits} exits in 15 minutes of flight`);
+});
+
+// Seen from above, height over the pond shows as size: butterflies rise towards the viewer
+// and grow, sink back down towards the water and shrink — smoothly, never popping.
+test('butterflies climb towards the viewer and sink away again, growing and shrinking', () => {
+  const ratios = [];
+  let smallest = Infinity;
+  let largest = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const flyer = makeFlyer({ x: .5, y: .5 }, seed * 17 + 3);
+    const samples = fly(flyer, 150, { fps: 30, random: seededRandom(seed + 40), extra: { layered: true }, record: () => ({ scale: flyer.layerScale, layer: flyer.layerOffset }) });
+    let rising = 0;
+    let sinking = 0;
+    const scales = [];
+    for (let index = 60; index < samples.length; index++) {
+      const before = samples[index - 1];
+      const after = samples[index];
+      if (Math.hypot(after.x - before.x, after.y - before.y) > 40) continue;
+      const change = (after.extra.layer - before.extra.layer) * 30;
+      // Calm: never more than about a quarter of its size in a second.
+      const grow = Math.log(after.extra.scale / before.extra.scale) * 30;
+      assert.ok(Math.abs(grow) < .22, `seed ${seed} changed size by ${(grow * 100).toFixed(0)}% a second`);
+      if (change > .004) rising++;
+      if (change < -.004) sinking++;
+      if (!hidden(after, flyer.size)) scales.push(after.extra.scale);
+    }
+    assert.ok(rising > 150 && sinking > 150, `seed ${seed}: ${rising} frames rising, ${sinking} sinking`);
+    ratios.push(Math.max(...scales) / Math.min(...scales));
+    smallest = Math.min(smallest, ...scales);
+    largest = Math.max(largest, ...scales);
+  }
+  ratios.sort((a, b) => a - b);
+  assert.ok(ratios[3] > 1.6, `a typical butterfly only changes size ${ratios[3].toFixed(2)}×`);
+  assert.ok(smallest < .6 && largest > 1.2, `sizes only range ${smallest.toFixed(2)}–${largest.toFixed(2)}×`);
+});
+
+// Erratic flight bobs up and down about as often as it swerves: no long stretches at one
+// height, so the size keeps visibly changing as it flies, not just now and then.
+test('height keeps changing as often as the direction does', () => {
+  let flips = 0;
+  let turns = 0;
+  let windows = 0;
+  let changing = 0;
+  let seconds = 0;
+  for (let seed = 1; seed <= 6; seed++) {
+    const flyer = makeFlyer({ x: .5, y: .5 }, seed * 29 + 1);
+    const samples = fly(flyer, 120, { fps: 30, random: seededRandom(seed + 70), extra: { layered: true }, record: () => ({ scale: flyer.layerScale, rate: flyer.layerVelocity, heading: flyer.heading }) });
+    let climbing = 0;
+    let turning = 0;
+    for (let index = 150; index < samples.length; index++) {
+      const { rate, heading, scale } = samples[index].extra;
+      const way = Math.abs(rate) > .01 ? Math.sign(rate) : 0;
+      if (way && climbing && way !== climbing) flips++;
+      if (way) climbing = way;
+      const turn = angleDelta(samples[index - 1].extra.heading, heading) * 30;
+      const side = Math.abs(turn) > .08 ? Math.sign(turn) : 0;
+      if (side && turning && side !== turning) turns++;
+      if (side) turning = side;
+      if (index % 30 === 0) {
+        windows++;
+        if (Math.abs(Math.log(scale / samples[index - 30].extra.scale)) > .05) changing++;
+      }
+    }
+    seconds += (samples.length - 150) / 30;
+  }
+  const perMinute = flips / seconds * 60;
+  assert.ok(perMinute > 8, `height only turned between climbing and sinking ${perMinute.toFixed(1)} times a minute`);
+  assert.ok(flips > turns * .35, `${flips} climb/dip reversals vs ${turns} turn reversals`);
+  assert.ok(changing / windows > .3, `size changed visibly in only ${(changing / windows * 100).toFixed(0)}% of seconds`);
+});
+
+// Real tracks are a correlated random walk: the direction persists but the turning keeps
+// changing irregularly — straight stretches, long bends both ways, the odd loop.
+test('flight paths wander irregularly instead of repeating the same curve', () => {
+  // Two butterflies of every flight style.
+  const flown = new Map();
+  const spreads = [];
+  const allFlips = [];
+  const done = () => flown.size === 4 && [...flown.values()].every(count => count >= 2);
+  for (let seed = 1; seed < 500 && !done(); seed++) {
+    const flyer = makeFlyer({ x: .5, y: .5 }, seed * 7907 + 11);
+    if ((flown.get(flyer.style) || 0) >= 2) continue;
+    flown.set(flyer.style, (flown.get(flyer.style) || 0) + 1);
+    const samples = fly(flyer, 60, { fps: 30, random: seededRandom(seed + 70) });
+    const rates = [];
+    for (let index = 15; index < samples.length; index += 15) {
+      const before = samples[index - 15];
+      const after = samples[index];
+      if (hidden(before, flyer.size) || hidden(after, flyer.size) || Math.hypot(after.x - before.x, after.y - before.y) > 200) {
+        rates.push(null); // out of sight, or coming back in elsewhere
+        continue;
+      }
+      rates.push(angleDelta(before.angle, after.angle) / .5);
+    }
+    // It never keeps circling round one spot: at most about one loop in any 20 s.
+    for (let start = 0; start + 40 <= rates.length; start++) {
+      const window = rates.slice(start, start + 40);
+      if (window.includes(null)) continue;
+      const looped = Math.abs(window.reduce((sum, rate) => sum + rate * .5, 0));
+      assert.ok(looped < Math.PI * 2.2, `${flyer.style} (seed ${seed}) circled ${(looped / Math.PI / 2).toFixed(1)} times in 20 s`);
+    }
+    // Long bends one way and the other, of differing tightness, with straighter stretches.
+    const seen = rates.filter(rate => rate !== null);
+    let flips = 0;
+    let turning = 0;
+    for (const rate of seen) {
+      if (Math.abs(rate) < .05) continue;
+      if (turning && Math.sign(rate) !== turning) flips++;
+      turning = Math.sign(rate);
+    }
+    const spread = Math.sqrt(mean(seen.map(rate => rate * rate)) - mean(seen) ** 2);
+    assert.ok(flips >= 2, `${flyer.style} (seed ${seed}) only switched turning direction ${flips} times in a minute`);
+    allFlips.push(flips);
+    // (Darters, and gliders in long glides, hold the steadiest lines, but never uniform ones.)
+    assert.ok(spread > .035, `${flyer.style} (seed ${seed}) turns almost uniformly (spread ${spread.toFixed(3)} rad/s)`);
+    spreads.push(spread);
+    assert.ok(seen.filter(rate => Math.abs(rate) < .05).length >= 4, `${flyer.style} (seed ${seed}) never flies straight`);
+  }
+  assert.ok(done(), 'two butterflies of every style were flown');
+  assert.ok(mean(allFlips) >= 4, `turning direction changes only ${mean(allFlips).toFixed(1)} times a minute on average`);
+  assert.ok(mean(spreads) > .08, `turning barely varies (mean spread ${mean(spreads).toFixed(3)} rad/s)`);
 });
 
 function turnRates(flyer, random) {
@@ -262,38 +440,35 @@ test('flight paths follow smooth, sweeping curves', () => {
   assert.equal(measured.size, 4, 'every flight style was measured');
 });
 
-// Even at the edge of the screen a calm butterfly swings round in a wide, slow arc.
-test('butterflies turn back from the screen edge in a wide, unhurried curve', () => {
-  for (let seed = 1; seed <= 6; seed++) {
-    const flyer = makeFlyer({ x: .8, y: .5, angle: 0, heading: 0, mode: 'powered', modeTime: 100 }, seed * 31 + 3);
-    flyer.vx = flyer.cruiseSpeed;
-    const rates = turnRates(flyer, seededRandom(seed));
-    const fastest = Math.max(...rates.map(Math.abs));
-    assert.ok(fastest < .65, `${flyer.style} whips round at ${fastest.toFixed(2)} rad/s near the edge`);
-    assert.ok(flyer.x < 1.02, `${flyer.style} flew off the edge to x=${flyer.x.toFixed(3)}`);
-  }
-});
-
-// Canopy Morphos and paper kites float: a few strokes, then long glides.
-test('calm butterflies spend about half their time gliding', () => {
+// Not one continuous flap: full flapping alternates with a softer flutter through a smaller arc.
+test('full flapping alternates with a softer, smaller flutter', () => {
   const picked = new Map();
-  for (let seed = 1; seed < 500 && [...picked.values()].filter(list => list.length >= 2).length < 4; seed++) {
+  for (let seed = 1; seed < 500 && [...picked.values()].filter(list => list.length >= 4).length < 4; seed++) {
     const flyer = makeFlyer({ modeTime: .4 }, seed * 104729 + 7);
     const list = picked.get(flyer.style) || [];
-    if (list.length < 2) picked.set(flyer.style, [...list, flyer]);
+    if (list.length < 4) picked.set(flyer.style, [...list, flyer]);
   }
-  let gliding = 0;
+  let soft = 0;
   let total = 0;
+  const arcs = { powered: [], hover: [] };
   [...picked.values()].flat().forEach((flyer, index) => {
-    for (const sample of fly(flyer, 30, { fps: 30, random: seededRandom(index + 1) })) {
+    const samples = fly(flyer, 30, { fps: 60, random: seededRandom(index + 1) });
+    for (const sample of samples) {
       total++;
-      if (sample.mode === 'glide') gliding++;
+      if (sample.mode === 'hover') soft++;
+    }
+    // The arc of each half-second window spent wholly in one mode.
+    for (let start = 0; start + 30 <= samples.length; start += 30) {
+      const window = samples.slice(start, start + 30);
+      if (!window.every(sample => sample.mode === window[0].mode) || !arcs[window[0].mode]) continue;
+      const folds = window.map(sample => sample.fold);
+      arcs[window[0].mode].push(Math.max(...folds) - Math.min(...folds));
     }
   });
   assert.equal(picked.size, 4, 'every flight style was flown');
-  assert.ok(gliding / total >= .45, `only ${(gliding / total * 100).toFixed(0)}% of the time gliding`);
+  assert.ok(soft / total > .25 && soft / total < .65, `${(soft / total * 100).toFixed(0)}% of the time in a soft flutter`);
+  assert.ok(mean(arcs.hover) < mean(arcs.powered) * .85, `soft flutter arc ${mean(arcs.hover).toFixed(2)} vs full ${mean(arcs.powered).toFixed(2)} rad`);
 });
-
 test('butterflies are always seen from above, never rolled onto their side', () => {
   for (let seed = 1; seed <= 12; seed++) {
     const flyer = makeFlyer({ sideViewer: 1 }, seed);
@@ -368,8 +543,9 @@ test('extreme positions, depth, and impulses recover to finite safe bounds', () 
 
   advanceFlyer(flyer, [flyer], frame());
 
-  assert.ok(flyer.x >= -.06 && flyer.x <= 1.06);
-  assert.ok(flyer.y >= -.08 && flyer.y <= 1.08);
+  // Brought back to just outside an edge, ready to fly in again.
+  assert.ok(flyer.x >= -.6 && flyer.x <= 1.6);
+  assert.ok(flyer.y >= -.6 && flyer.y <= 1.6);
   assert.ok(flyer.depth >= -150 && flyer.depth <= 150);
   assert.ok(Math.abs(flyer.ix) <= .15);
   assert.ok(Math.abs(flyer.iy) <= .15);
@@ -393,7 +569,7 @@ test('different personalities diverge in path, wing timing, and orientation', ()
   );
 });
 
-test('mixed personalities transition independently and stay on screen over 20 seconds', () => {
+test('mixed personalities transition independently and stay near the screen over 20 seconds', () => {
   const styles = ['wanderer', 'glider', 'flutterer', 'darter'];
   const flyers = styles.flatMap((style, styleIndex) => [1, 2].map(copy => makeFlyer({
     id: `${style}-${copy}`,
@@ -415,8 +591,8 @@ test('mixed personalities transition independently and stay on screen over 20 se
         previousModes.set(flyer.id, flyer.mode);
       }
       assert.ok(flyer.modeTime > 0 || flyer.glideQueued, `${flyer.id} timer must reset positively`);
-      assert.ok(flyer.x >= -.06 && flyer.x <= 1.06, `${flyer.id} left the screen at x=${flyer.x}`);
-      assert.ok(flyer.y >= -.08 && flyer.y <= 1.08, `${flyer.id} left the screen at y=${flyer.y}`);
+      assert.ok(flyer.x >= -.6 && flyer.x <= 1.6, `${flyer.id} strayed far from the screen to x=${flyer.x}`);
+      assert.ok(flyer.y >= -.6 && flyer.y <= 1.6, `${flyer.id} strayed far from the screen to y=${flyer.y}`);
       assert.ok(flyer.depth >= -150 && flyer.depth <= 150);
       for (const value of Object.values(flyer)) {
         if (typeof value === 'number') assert.ok(Number.isFinite(value), `${flyer.id} produced a non-finite value`);
@@ -491,11 +667,15 @@ function flyCrowd(seconds, onFrame) {
     const now = index * dt;
     const at = frame({ seconds: now, elapsed: dt, time: now * 1000, width: 1920, height: 1080, layered: true, random });
     updateChases(flyers, at, chases);
-    const before = flyers.map(flyer => flyer.angle);
+    const before = flyers.map(flyer => ({ angle: flyer.angle, x: flyer.x, y: flyer.y }));
     for (const flyer of flyers) advanceFlyer(flyer, flyers, at);
     if (now >= 2) onFrame(flyers, before, at, dt);
   }
 }
+
+// On screen, and not just come back in from another edge.
+const inView = (flyer, before) => flyer.x > 0 && flyer.x < 1 && flyer.y > 0 && flyer.y < 1
+  && (!before || Math.hypot((flyer.x - before.x) * 1920, (flyer.y - before.y) * 1080) < 40);
 
 const percentile = (values, share) => [...values].sort((a, b) => a - b)[Math.floor(share * (values.length - 1))];
 
@@ -505,9 +685,9 @@ test('in a crowd and in courtship circles, bodies never whip round', () => {
   let fastest = 0;
   let chased = 0;
   flyCrowd(20, (flyers, before, at, dt) => flyers.forEach((flyer, which) => {
-    if (at.time < flyer.exciteUntil) return;
+    if (at.time < flyer.exciteUntil || !inView(flyer, before[which])) return;
     if (flyer.chase) chased++;
-    fastest = Math.max(fastest, Math.abs(angleDelta(before[which], flyer.angle)) / dt);
+    fastest = Math.max(fastest, Math.abs(angleDelta(before[which].angle, flyer.angle)) / dt);
   }));
   assert.ok(chased > 0, 'no pair circled during the run');
   assert.ok(fastest < 1.7, `a body spun round at ${fastest.toFixed(2)} rad/s`);
@@ -519,8 +699,8 @@ test('crowded butterflies steer round each other instead of being shoved aside',
   let close = 0;
   let pairs = 0;
   flyCrowd(20, (flyers, before, at) => {
-    for (const flyer of flyers) {
-      if (flyer.chase || at.time < flyer.exciteUntil || Math.hypot(flyer.vx, flyer.vy) < 5) continue;
+    for (const [which, flyer] of flyers.entries()) {
+      if (flyer.chase || at.time < flyer.exciteUntil || Math.hypot(flyer.vx, flyer.vy) < 5 || !inView(flyer, before[which])) continue;
       slips.push(Math.abs(angleDelta(flyer.angle, Math.atan2(flyer.vy, flyer.vx))));
     }
     for (let a = 0; a < flyers.length; a++) {
@@ -528,6 +708,11 @@ test('crowded butterflies steer round each other instead of being shoved aside',
         const first = flyers[a];
         const second = flyers[b];
         if (first.chase && first.chase === second.chase) continue;
+        // One climbing over or dipping under the other crosses its height on purpose.
+        if (first.pass?.other === second || second.pass?.other === first) continue;
+        // Only butterflies at about the same height can touch; one passing high over
+        // another is just seen across it.
+        if (!inView(first) || !inView(second) || Math.abs(first.layerOffset - second.layerOffset) > DEPTH_NEAR) continue;
         pairs++;
         const reach = (first.size * first.layerScale + second.size * second.layerScale) / 2;
         if (Math.hypot((first.x - second.x) * 1920, (first.y - second.y) * 1080) < reach * .9) close++;
@@ -537,6 +722,44 @@ test('crowded butterflies steer round each other instead of being shoved aside',
   const slip = percentile(slips, .99) * 180 / Math.PI;
   assert.ok(slip < 45, `1% of the time a body points ${slip.toFixed(0)}° away from where it is flying`);
   assert.ok(close / pairs < .004, `${(close / pairs * 100).toFixed(2)}% of pairs overlap`);
+});
+
+// Seen from above, one butterfly flying across another goes beneath it or comes up over
+// it: while their pictures overlap, which one is on top changes.
+test('butterflies pass over and under each other, swapping which is on top', () => {
+  const onTop = new Map();
+  let swaps = 0;
+  let passing = 0;
+  let fastest = 0;
+  flyRestingPond(120, (flyers, before, at, dt) => {
+    // However it climbs or dips, a passing butterfly grows and shrinks smoothly.
+    for (const flyer of flyers) {
+      if (flyer.pass && Number.isFinite(flyer.lastScale)) fastest = Math.max(fastest, Math.abs(Math.log(flyer.layerScale / flyer.lastScale)) / dt);
+      flyer.lastScale = flyer.layerScale;
+    }
+    for (let a = 0; a < flyers.length; a++) {
+      for (let b = a + 1; b < flyers.length; b++) {
+        const first = flyers[a];
+        const second = flyers[b];
+        const key = a * 100 + b;
+        const reach = (first.size * first.layerScale + second.size * second.layerScale) / 2;
+        const apart = Math.hypot((first.x - second.x) * 1920, (first.y - second.y) * 1080);
+        if (first.perch || second.perch || apart > reach * .7) {
+          onTop.delete(key);
+          continue;
+        }
+        const top = Math.sign(first.layerOffset - second.layerOffset);
+        if (onTop.has(key) && onTop.get(key) !== top) {
+          swaps++;
+          if (first.pass?.other === second || second.pass?.other === first) passing++;
+        }
+        onTop.set(key, top);
+      }
+    }
+  });
+  assert.ok(swaps >= 15, `only ${swaps} times in 2 minutes did one go over or under another`);
+  assert.ok(passing > swaps * .6, `only ${passing} of ${swaps} swaps came from a pass`);
+  assert.ok(fastest < .3, `a pass changed a butterfly's size by ${(fastest * 100).toFixed(0)}% a second`);
 });
 
 test('a chase never starts for a dragged or landing butterfly', () => {
@@ -627,4 +850,293 @@ test('butterflies inside an avoid zone fly out of it and stay clear', () => {
   const y = flyer.y * 1080;
   const inside = x > avoid.left - 40 && x < avoid.right + 40 && y > avoid.top - 40 && y < avoid.bottom + 40;
   assert.equal(inside, false, `flyer still overlaps text at ${x.toFixed(0)},${y.toFixed(0)}`);
+});
+
+// A pond where butterflies settle and rest: up to 40 of them at their own heights, spread out.
+function flyRestingPond(seconds, onFrame, { fps = 30, seed = 21, extra = {}, count = 40 } = {}) {
+  const random = seededRandom(seed);
+  const flyers = Array.from({ length: count }, (_, index) => makeFlyer({
+    id: `pond-${index}`,
+    x: .1 + (index % 8) * .11,
+    y: .15 + Math.floor(index / 8) * .17,
+    angle: index * 2.4,
+    heading: index * 2.4,
+    modeTime: .5 + (index % 5) * .4
+  }, 500 + index, 80 + (index % 5) * 18));
+  const chases = { nextAt: 0, max: 2 };
+  const dt = 1 / fps;
+  for (let index = 1; index <= Math.round(seconds / dt); index++) {
+    const now = index * dt;
+    const more = typeof extra === 'function' ? extra(now * 1000) : extra;
+    const at = frame({ seconds: now, elapsed: dt, time: now * 1000, width: 1920, height: 1080, layered: true, resting: true, random, ...more });
+    updateChases(flyers, at, chases);
+    const before = flyers.map(flyer => ({ x: flyer.x, y: flyer.y, perch: flyer.perch?.phase || null, fold: flyer.leftFold, angle: flyer.angle }));
+    for (const flyer of flyers) advanceFlyer(flyer, flyers, at);
+    onFrame(flyers, before, at, dt);
+  }
+  return flyers;
+}
+
+// Butterflies spend much of their day perched; the pond should never all flap at once.
+test('some butterflies rest while others fly, and who is resting keeps changing', () => {
+  const shares = [];
+  const started = new Map();
+  const rests = [];
+  const rested = new Set();
+  let startled = 0;
+  let calm = 0;
+  flyRestingPond(240, (flyers, before, at) => {
+    flyers.forEach((flyer, which) => {
+      const was = before[which].perch === 'rest';
+      const now = flyer.perch?.phase === 'rest';
+      if (!was && now) started.set(flyer, at.time);
+      if (was && !now) {
+        if (started.has(flyer)) rests.push((at.time - started.get(flyer)) / 1000);
+        rested.add(flyer.id);
+        if (at.time < flyer.exciteUntil) startled++;
+        else calm++;
+      }
+    });
+    if (at.time >= 30000 && Math.round(at.time) % 1000 < 34) shares.push(flyers.filter(flyer => flyer.perch?.phase === 'rest').length / flyers.length);
+  });
+  const share = mean(shares);
+  assert.ok(share > .12 && share < .45, `on average ${(share * 100).toFixed(0)}% resting`);
+  assert.ok(Math.min(...shares) > 0, `at one point only ${(Math.min(...shares) * 100).toFixed(0)}% resting`);
+  assert.ok(Math.max(...shares) <= .6, `at one point ${(Math.max(...shares) * 100).toFixed(0)}% resting`);
+  assert.ok(rested.size >= 30, `only ${rested.size} of 40 butterflies ever rested and flew on`);
+  assert.ok(rests.length >= 40, `only ${rests.length} rests in 4 minutes`);
+  assert.ok(Math.min(...rests) >= 1.5 && Math.max(...rests) <= 30, `rests lasted ${Math.min(...rests).toFixed(1)}–${Math.max(...rests).toFixed(1)} s`);
+  assert.ok(startled >= 5, `only ${startled} rests ended in a startle`);
+  assert.ok(calm > startled, `${calm} calm take-offs vs ${startled} startles`);
+});
+
+// At rest the wings are folded back and up, opening and closing slowly, never spread flat
+// and still; the body itself stays put.
+test('a resting butterfly sits still with its wings folded up, slowly opening and closing', () => {
+  const folds = { 0: [], 1: [] };
+  const spans = { 0: [], 1: [] };
+  let fastest = 0;
+  let drift = 0;
+  let sweep = -Infinity;
+  const perRest = new Map();
+  flyRestingPond(180, (flyers, before, at, dt) => flyers.forEach((flyer, which) => {
+    const perch = flyer.perch;
+    if (perch?.phase !== 'rest' || before[which].perch !== 'rest' || at.time - perch.restStart < 1000) return;
+    drift = Math.max(drift, Math.hypot((flyer.x - before[which].x) * 1920, (flyer.y - before[which].y) * 1080));
+    folds[flyer.bask].push(flyer.leftFold);
+    fastest = Math.max(fastest, Math.abs(flyer.leftFold - before[which].fold) / dt);
+    sweep = Math.max(sweep, flyer.sweep);
+    const record = perRest.get(perch) || { flyer, low: Infinity, high: -Infinity, start: perch.restStart, end: 0 };
+    record.low = Math.min(record.low, flyer.leftFold);
+    record.high = Math.max(record.high, flyer.leftFold);
+    record.end = at.time;
+    perRest.set(perch, record);
+  }));
+  for (const record of perRest.values()) if (record.end - record.start > 9000) spans[record.flyer.bask].push(record.high - record.low);
+  assert.equal(drift, 0, 'a resting butterfly must not drift');
+  for (const bask of [0, 1]) {
+    assert.ok(folds[bask].length > 500, `too few resting frames (bask ${bask})`);
+    assert.ok(Math.min(...folds[bask]) > .1, `wings opened flat (${Math.min(...folds[bask]).toFixed(2)} rad)`);
+    assert.ok(spans[bask].length >= 3, `too few long rests (bask ${bask})`);
+    assert.ok(Math.min(...spans[bask]) > .25, `wings hardly moved in a long rest (${Math.min(...spans[bask]).toFixed(2)} rad)`);
+  }
+  assert.ok(mean(folds[0]) > .85, `closers hold their wings up (mean ${mean(folds[0]).toFixed(2)} rad)`);
+  assert.ok(mean(folds[1]) > .45 && mean(folds[1]) < mean(folds[0]), `baskers hold a wider V (mean ${mean(folds[1]).toFixed(2)} rad)`);
+  assert.ok(fastest < 1.6, `resting wings moved at ${fastest.toFixed(2)} rad/s`);
+  assert.ok(sweep < 0, 'forewings are drawn back at rest');
+});
+
+test('settling down and taking off never snap the wings or jump the body', () => {
+  let settles = 0;
+  let takeoffs = 0;
+  flyRestingPond(120, (flyers, before, at) => flyers.forEach((flyer, which) => {
+    const was = before[which].perch;
+    const now = flyer.perch?.phase || null;
+    if (was !== 'settling' && now === 'settling') settles++;
+    if (was === 'rest' && !now) takeoffs++;
+    if (!was && !now) return;
+    const jump = Math.abs(flyer.leftFold - before[which].fold);
+    assert.ok(jump < .12, `wing jumped ${jump.toFixed(3)} rad in one frame (${was} → ${now})`);
+    const moved = Math.hypot((flyer.x - before[which].x) * 1920, (flyer.y - before[which].y) * 1080);
+    assert.ok(moved < 4, `moved ${moved.toFixed(1)} px in one frame (${was} → ${now})`);
+    assert.ok(Math.abs(angleDelta(before[which].angle, flyer.angle)) < .03, 'body whipped round');
+  }), { fps: 240, count: 16 });
+  assert.ok(settles >= 10 && takeoffs >= 8, `${settles} settles, ${takeoffs} take-offs`);
+});
+
+test('a resting butterfly startles at a touch and bursts away, climbing towards the viewer', () => {
+  const random = seededRandom(5);
+  const flyer = makeFlyer({ x: .4, y: .5, vx: 50, restIn: .2, layerOffset: -.3, layerTarget: -.3 }, 23, 110);
+  const flyers = [flyer];
+  const dt = 1 / 120;
+  let now = 0;
+  const step = () => {
+    now += dt;
+    advanceFlyer(flyer, flyers, frame({ seconds: now, elapsed: dt, time: now * 1000, width: 1920, height: 1080, layered: true, resting: true, random }));
+  };
+  while (flyer.perch?.phase !== 'rest' && now < 20) step();
+  assert.equal(flyer.perch?.phase, 'rest', 'it should settle to rest');
+  for (let index = 0; index < 120; index++) step();
+  assert.equal(flyer.perch?.phase, 'rest');
+  const start = { x: flyer.x * 1920, y: flyer.y * 1080, layer: flyer.layerOffset };
+  // A hand comes down on its left.
+  flyer.exciteUntil = now * 1000 + 1000;
+  flyer.ix = .02;
+  flyer.iy = 0;
+  step();
+  assert.equal(flyer.perch, null, 'it takes off at once');
+  let beats = 0;
+  let last = flyer.leftFold;
+  for (let index = 0; index < 120; index++) {
+    step();
+    if (last < .6 && flyer.leftFold >= .6) beats++;
+    last = flyer.leftFold;
+  }
+  const dx = flyer.x * 1920 - start.x;
+  const dy = flyer.y * 1080 - start.y;
+  assert.ok(Math.hypot(dx, dy) > 80, `only ${Math.hypot(dx, dy).toFixed(0)} px in the first second`);
+  assert.ok(dx > 0, 'it flees away from the hand');
+  assert.ok(flyer.layerOffset - start.layer > .03, 'it climbs towards the viewer');
+  assert.ok(beats >= 2, `only ${beats} beats in its first second of escape`);
+});
+
+test('butterflies never settle on the text, and one resting there leaves when it appears', () => {
+  const zone = { left: 700, right: 1220, top: 380, bottom: 700 };
+  let over = 0;
+  let before = 0;
+  const inZone = flyer => {
+    const x = flyer.x * 1920;
+    const y = flyer.y * 1080;
+    return x > zone.left && x < zone.right && y > zone.top && y < zone.bottom;
+  };
+  flyRestingPond(90, (flyers, _, at) => {
+    const count = flyers.filter(flyer => flyer.perch?.phase === 'rest' && inZone(flyer)).length;
+    if (at.time < 60000) before = Math.max(before, count);
+    else if (at.time > 61000) over += count;
+  }, { extra: time => ({ avoid: time >= 60000 ? zone : null }) });
+  assert.ok(before > 0, 'nobody rested there before the text came up');
+  assert.equal(over, 0, 'butterflies rest on the text');
+});
+
+// The renderer gives resting wings a soft, curled shape. It must come and go smoothly, be
+// fully on through a rest and gone in flight; and the two wings are not a mirror image.
+test('resting wings ease into their soft shape and out again, the right wing trailing the left', () => {
+  let jump = 0;
+  let restFrames = 0;
+  let fullRest = 0;
+  let flying = 0;
+  let flyingShaped = 0;
+  let apart = 0;
+  let widest = 0;
+  const last = new Map();
+  flyRestingPond(120, (flyers, before, at) => flyers.forEach(flyer => {
+    const shape = flyer.restShape;
+    assert.ok(Number.isFinite(shape) && shape >= 0 && shape <= 1, `rest shape ${shape}`);
+    jump = Math.max(jump, Math.abs(shape - (last.get(flyer) ?? shape)));
+    last.set(flyer, shape);
+    const phase = flyer.perch?.phase;
+    if (phase === 'rest' && at.time - flyer.perch.restStart > 1000) {
+      restFrames++;
+      if (shape > .99) fullRest++;
+      const gap = Math.abs(flyer.leftFold - flyer.rightFold);
+      widest = Math.max(widest, gap);
+      if (gap > .02) apart++;
+    }
+    if (!phase && !flyer.unperch) {
+      flying++;
+      if (shape > .05) flyingShaped++;
+    }
+  }), { fps: 60, count: 24 });
+  assert.ok(restFrames > 1000, `only ${restFrames} resting frames`);
+  assert.equal(fullRest, restFrames, 'the shape should be fully on through a rest');
+  assert.ok(flyingShaped / flying < .01, `${(flyingShaped / flying * 100).toFixed(1)}% of flying frames kept the resting shape`);
+  // A startled take-off sheds it in about a tenth of a second, a few frames.
+  assert.ok(jump < .3, `rest shape jumped ${jump.toFixed(2)} in one frame`);
+  assert.ok(apart / restFrames > .2, `wings mirror each other (${(apart / restFrames * 100).toFixed(0)}% of frames apart)`);
+  assert.ok(widest < .2, `wings ${widest.toFixed(2)} rad apart`);
+});
+
+test('resting is off unless the frame asks for it', () => {
+  const flyer = makeFlyer({ restIn: 0 }, 23, 110);
+  fly(flyer, 20, { fps: 60, extra: { layered: true } });
+  assert.equal(flyer.perch ?? null, null);
+});
+
+// The wings are never still, not even for a second: flapping, gliding or resting.
+test('wings never stay still for a second, flying, gliding or resting', () => {
+  const windows = new Map();
+  const stillest = { rest: Infinity, glide: Infinity, flight: Infinity };
+  let checked = 0;
+  flyRestingPond(150, (flyers, before, at) => flyers.forEach(flyer => {
+    const recent = windows.get(flyer) || [];
+    const kind = flyer.perch?.phase === 'rest' ? 'rest' : flyer.mode === 'glide' ? 'glide' : 'flight';
+    recent.push({ time: at.time, fold: flyer.leftFold, kind });
+    while (recent.length && at.time - recent[0].time > 1000) recent.shift();
+    windows.set(flyer, recent);
+    if (at.time < 3000 || at.time - recent[0].time < 950) return;
+    const folds = recent.map(sample => sample.fold);
+    const kinds = new Set(recent.map(sample => sample.kind));
+    const range = Math.max(...folds) - Math.min(...folds);
+    for (const each of kinds) if (kinds.size === 1) stillest[each] = Math.min(stillest[each], range);
+    if (kinds.size > 1) stillest.flight = Math.min(stillest.flight, range);
+    checked++;
+  }), { fps: 60 });
+  assert.ok(checked > 100000, `only ${checked} windows checked`);
+  for (const [kind, range] of Object.entries(stillest)) {
+    assert.ok(range > .08, `${kind}: wings moved only ${range.toFixed(3)} rad in one second`);
+  }
+});
+
+// Real butterflies bunch where the flowers and sun are and leave open water between, so the
+// pond must not look evenly spread: nearest neighbours closer than in a random scatter
+// (Clark–Evans ratio below 1; an even spread is above 1), rests piling up in the patches,
+// and some wings overlapping.
+test('butterflies gather in clusters with open stretches between, not an even spread', () => {
+  const ratios = [];
+  let restsInPatch = 0;
+  let rests = 0;
+  let overlaps = 0;
+  let samples = 0;
+  const inPatch = (flyer, time) => gatheringSpots(time).some(spot => Math.hypot((flyer.x - spot.x) * 1920 / 1080, flyer.y - spot.y) < spot.spread * 1.3);
+  flyRestingPond(180, (flyers, before, at) => {
+    if (at.time < 30000 || Math.round(at.time) % 1000 >= 34) return;
+    const seen = flyers.filter(flyer => flyer.x > 0 && flyer.x < 1 && flyer.y > 0 && flyer.y < 1);
+    const nearest = seen.map(flyer => Math.min(...seen.filter(other => other !== flyer)
+      .map(other => Math.hypot((other.x - flyer.x) * 1920, (other.y - flyer.y) * 1080))));
+    ratios.push(mean(nearest) / (.5 * Math.sqrt(1920 * 1080 / seen.length)));
+    for (const flyer of seen) {
+      if (flyer.perch?.phase !== 'rest') continue;
+      rests++;
+      if (inPatch(flyer, at.time)) restsInPatch++;
+    }
+    for (let a = 0; a < seen.length; a++) {
+      for (let b = a + 1; b < seen.length; b++) {
+        const first = seen[a];
+        const second = seen[b];
+        const apart = Math.hypot((first.x - second.x) * 1920, (first.y - second.y) * 1080);
+        if (apart < (first.size * first.layerScale + second.size * second.layerScale) * .4) overlaps++;
+      }
+    }
+    samples++;
+  });
+  let area = 0;
+  const random = seededRandom(5);
+  for (let index = 0; index < 20000; index++) if (inPatch({ x: random(), y: random() }, 60000)) area++;
+  area /= 20000;
+  assert.ok(mean(ratios) < .97, `butterflies spread evenly (Clark–Evans ratio ${mean(ratios).toFixed(2)})`);
+  assert.ok(Math.min(...ratios) < .8, `never a real cluster (lowest Clark–Evans ratio ${Math.min(...ratios).toFixed(2)})`);
+  assert.ok(restsInPatch / rests > area * 2.5, `${(restsInPatch / rests * 100).toFixed(0)}% of rests in patches covering ${(area * 100).toFixed(0)}% of the pond`);
+  assert.ok(overlaps / samples > 4, `only ${(overlaps / samples).toFixed(1)} overlapping pairs at a time`);
+});
+
+test('gathering spots drift slowly and stay on the pond', () => {
+  for (let time = 0; time < 3600000; time += 7000) {
+    const now = gatheringSpots(time);
+    const later = gatheringSpots(time + 1000);
+    assert.deepEqual(gatheringSpots(time), now);
+    now.forEach((spot, index) => {
+      assert.ok(spot.x > .1 && spot.x < .9 && spot.y > .15 && spot.y < .85, `spot ${index} at ${spot.x.toFixed(2)},${spot.y.toFixed(2)}`);
+      assert.ok(Math.hypot((later[index].x - spot.x) * 1920, (later[index].y - spot.y) * 1080) < 5, `spot ${index} drifts faster than a few pixels a second`);
+    });
+  }
 });

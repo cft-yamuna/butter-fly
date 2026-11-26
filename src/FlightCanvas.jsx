@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import ButterflyScene from './ButterflyScene.js';
-import { advanceFlyer, createFlightProfile, scatterFlyers, updateChases } from './flightModel.js';
+import { advanceFlyer, createFlightProfile, gatheringSpots, scatterFlyers, updateChases } from './flightModel.js';
 import { advanceLanding, afterTakeoffStep, assignTiles, beforeTakeoffStep, endLanding, startLanding, startTakeoff } from './flightLanding.js';
 
 export default function FlightCanvas({ butterflies, active, explorable, scatterOrigins, landingSlots, onArrange, onLanded, onActivity, onExplore, error }) {
@@ -77,8 +77,20 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
       const other = Math.floor(Math.random() * (index + 1));
       [shuffled[index], shuffled[other]] = [shuffled[other], shuffled[index]];
     }
-    const columns = Math.ceil(Math.sqrt(shuffled.length * window.innerWidth / window.innerHeight));
-    const rows = Math.ceil(shuffled.length / columns);
+    // Uneven from the start: most begin bunched round the gathering spots, the rest
+    // anywhere, so the pond shows clusters and open stretches rather than an even spread.
+    const spots = gatheringSpots(performance.now());
+    const aspect = window.innerHeight / window.innerWidth;
+    const startAt = () => {
+      if (Math.random() > .65) return { x: .05 + Math.random() * .9, y: .06 + Math.random() * .88 };
+      const spot = spots[Math.floor(Math.random() * spots.length)];
+      const scatter = spot.spread * .7;
+      const gauss = () => Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
+      return {
+        x: Math.min(.95, Math.max(.05, spot.x + gauss() * scatter * aspect)),
+        y: Math.min(.94, Math.max(.06, spot.y + gauss() * scatter))
+      };
+    };
     const flyers = shuffled.map((item, index) => {
       const image = new Image();
       image.src = item.image;
@@ -89,8 +101,7 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
         ...profile,
         image,
         id: item.id,
-        x: (index % columns + .05 + Math.random() * .9) / columns,
-        y: (Math.floor(index / columns) + .05 + Math.random() * .9) / rows,
+        ...startAt(),
         size: baseSize,
         baseSize,
         angle,
@@ -176,6 +187,7 @@ export default function FlightCanvas({ butterflies, active, explorable, scatterO
           visualScale,
           reducedMotion: reducedMotion.matches,
           layered: true,
+          resting: true,
           avoid,
           time
         };

@@ -3,6 +3,13 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 const ATLAS_COLUMNS = 16;
 const MAX_BLUR = 1.9; // mip levels of softening for butterflies lowest over the water
+// The key light: from the upper left of the screen, about 38° above the water, low enough
+// that a wing raised in a V shades the inside of the other one. Its shadows (each wing on
+// the other, the body on the wings) fall down and to the right.
+const KEY_LIGHT = new THREE.Vector3(-573, 819, 781);
+// Brighter than at 50° (3.1), so a wing seen face-on gets the same light as before.
+const KEY_INTENSITY = 3.8;
+const WING_SHADOW = .4; // how much a shadow darkens the wing (of its final colour)
 
 // Both wings in one mesh. Each vertex knows its side; the shader folds it about the body.
 // x spans 0 (body) to ±.5 (tip), y runs from the tail (−.5) to the head (+.5), z is a
@@ -129,16 +136,32 @@ function createWingMaterial(atlas, { trail = false } = {}) {
   });
 
   material.onBeforeCompile = shader => {
+    shader.uniforms.wingLightDir = { value: KEY_LIGHT.clone().normalize() };
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 atlasRect;
         attribute vec4 wingPose; // left fold, right fold, forewing sweep, fold speed (rad/s)
-        attribute vec4 wingLook; // flat (gallery) shading, depth blur, opacity
+        attribute vec4 wingLook; // flat (gallery) shading, depth blur, opacity, resting shape
         attribute float wingSide;
+        attribute float wingBody; // how much of the 3D body is there (shrinks onto a tile)
+        uniform vec3 wingLightDir; // towards the key light, world space
         varying vec4 vAtlasRect;
         varying vec4 vWingLook;
+        varying float vWingShade;
+        varying vec4 vWingPose;
+        varying float vWingSide;
+        varying float vWingBody;
+        varying float vWingAspect;
+        varying vec3 vWingPos; // folded wing point, body frame (y in units of the width)
+        varying vec3 vWingLight; // towards the key light, body frame
       `)
-      .replace('#include <uv_vertex>', '#include <uv_vertex>\nvAtlasRect = atlasRect;\nvWingLook = wingLook;')
+      .replace('#include <uv_vertex>', `#include <uv_vertex>
+        vAtlasRect = atlasRect;
+        vWingLook = wingLook;
+        vWingPose = wingPose;
+        vWingSide = wingSide;
+        vWingBody = wingBody;
+      `)
       // Wings are flexible: the tip and the trailing hindwing lag the stroke, the forewing
       // sweeps fore and aft, and the whole wing folds about the body.
       .replace('#include <beginnormal_vertex>', `
@@ -146,14 +169,34 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         float hindwing = smoothstep(0.05, -0.4, position.y);
         float wingLag = clamp(wingPose.w, -45.0, 45.0)
           * (0.004 * wingSpan * wingSpan + 0.005 * hindwing * (0.4 + 0.6 * wingSpan));
-        float wingFold = (wingSide < 0.0 ? wingPose.x : wingPose.y) - wingLag * (1.0 - wingLook.x);
+        float wingBase = wingSide < 0.0 ? wingPose.x : wingPose.y;
+        // At rest the wing is a soft membrane, not a card hinged at the body: stiff veins
+        // along the front edge, a flexible trailing edge (Combes & Daniel, J. Exp. Biol.
+        // 2003). The outer wing curls up a little more than the root, most when spread, and
+        // the hindwing lies lower than the forewing once the wings are raised. Seen from
+        // above, the picture then foreshortens unevenly as the wings open and close, rather
+        // than squashing sideways like a flat image.
+        float wingRest = wingLook.w * (1.0 - wingLook.x);
+        float wingCurl = wingRest * mix(0.2, 0.08, smoothstep(0.6, 1.2, wingBase));
+        float wingDroop = wingRest * 0.2 * smoothstep(0.1, 1.0, wingBase) * hindwing;
+        float wingFold = min(wingBase - wingLag * (1.0 - wingLook.x) + wingCurl * wingSpan * wingSpan - wingDroop, 1.5);
+        // The curled surface tilts more steeply than its angle from the body.
+        float wingSlope = wingFold + atan(2.0 * wingCurl * wingSpan * wingSpan);
+        // From straight above, a raised wing turns away from the light overhead, and near
+        // the body it lies in the shade of the other wing: shading that changes with every
+        // breath is what reads as depth when nothing else on the wing moves.
+        float wingFacing = max(cos(wingSlope), 0.0);
+        float wingRoot = (1.0 - wingSpan) * (1.0 - wingSpan);
+        vWingShade = 1.0 - wingRest * (0.34 * (1.0 - wingFacing) + 0.2 * sin(clamp(wingFold, 0.0, 1.5)) * wingRoot);
         float wingSweep = wingPose.z * smoothstep(0.0, 0.7, wingSpan) * (1.0 - 0.6 * hindwing);
         float cosFold = cos(wingFold);
         float sinFold = sin(wingFold);
+        float cosSlope = cos(wingSlope);
+        float sinSlope = sin(wingSlope);
         vec3 objectNormal = vec3(normal);
         float normalOut = objectNormal.x * wingSide;
-        objectNormal = vec3(wingSide * (normalOut * cosFold - objectNormal.z * sinFold), objectNormal.y,
-          normalOut * sinFold + objectNormal.z * cosFold);
+        objectNormal = vec3(wingSide * (normalOut * cosSlope - objectNormal.z * sinSlope), objectNormal.y,
+          normalOut * sinSlope + objectNormal.z * cosSlope);
         #ifdef USE_TANGENT
           vec3 objectTangent = vec3(tangent.xyz);
         #endif
@@ -165,11 +208,73 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         float wingCamber = position.z * (1.0 - wingLook.x);
         vec3 transformed = vec3(wingSide * (wingReach * cosFold - wingCamber * sinFold), wingChord,
           wingReach * sinFold + wingCamber * cosFold);
+        // For the shadows: this point and the light, in the butterfly's own frame with true
+        // proportions (the instance is scaled by its picture's width and height).
+        mat3 wingBasis = mat3(instanceMatrix);
+        vec3 wingScale = vec3(length(wingBasis[0]), length(wingBasis[1]), length(wingBasis[2]));
+        mat3 wingTurn = mat3(wingBasis[0] / wingScale.x, wingBasis[1] / wingScale.y, wingBasis[2] / wingScale.z);
+        vWingAspect = wingScale.y / max(wingScale.x, 1e-5);
+        vWingPos = vec3(transformed.x, transformed.y * vWingAspect, transformed.z);
+        vWingLight = normalize(transpose(wingTurn) * wingLightDir);
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vAtlasRect;
         varying vec4 vWingLook;
+        varying float vWingShade;
+        varying vec4 vWingPose;
+        varying float vWingSide;
+        varying float vWingBody;
+        varying float vWingAspect;
+        varying vec3 vWingPos;
+        varying vec3 vWingLight;
+        const float WING_SHADOW = ${WING_SHADOW.toFixed(3)};
+
+        // Shadows cast by the key light within one butterfly: the other wing, cut to its real
+        // outline from the picture, and the body along the wing roots. Traced from this point
+        // towards the light, in the butterfly's own frame (x across, y along the body in units
+        // of the width, z up from the back). 0 = lit, 1 = fully shadowed.
+        float wingShadow(sampler2D atlas) {
+          vec3 p = vWingPos;
+          vec3 l = vWingLight;
+          float other = -sign(vWingSide);
+          // The other wing, taken as the plane through the body at its fold (plus a little of
+          // its resting curl).
+          float otherBase = other < 0.0 ? vWingPose.x : vWingPose.y;
+          float otherRest = vWingLook.w * (1.0 - vWingLook.x);
+          float otherFold = otherBase + 0.35 * otherRest * mix(0.2, 0.08, smoothstep(0.6, 1.2, otherBase));
+          vec3 along = vec3(other * cos(otherFold), 0.0, sin(otherFold));
+          vec3 across = vec3(-sin(otherFold), 0.0, other * cos(otherFold));
+          float facing = dot(across, l);
+          float t = -dot(across, p) / (abs(facing) < 1e-4 ? 1e-4 : facing);
+          vec3 hit = p + t * l;
+          float reach = dot(hit, along);
+          // Undo the forewing sweep to find where on the picture the ray met the wing.
+          float sweep = vWingPose.z * smoothstep(0.0, 0.7, reach * 2.0);
+          float reach0 = reach / cos(sweep);
+          vec2 uv = vec2(other * reach0 + 0.5, hit.y / vWingAspect - sin(sweep) * reach0 + 0.5);
+          // Farther from the wing that casts it, the shadow is softer.
+          // (Capped so the blur never reaches the neighbouring pictures in the atlas.)
+          float lod = 2.0 + clamp(t * 3.0, 0.0, 1.8);
+          float cover = textureLod(atlas, clamp(uv, 0.02, 0.98) * vAtlasRect.zw + vAtlasRect.xy, lod).a;
+          vec2 edge = min(uv, 1.0 - uv);
+          float inside = smoothstep(-0.01, 0.03, reach0) * smoothstep(-0.02, 0.03, min(edge.x, edge.y));
+          float wing = cover * inside * smoothstep(0.004, 0.04, t);
+
+          // The body: a rod along y, raised a little above the wing hinge.
+          vec2 q = vec2(p.x, p.z - 0.024);
+          vec2 l2 = l.xz;
+          float tb = -dot(q, l2) / max(dot(l2, l2), 1e-5);
+          float miss = length(q + tb * l2);
+          float yb = (p.y + tb * l.y) / vWingAspect;
+          float radius = mix(0.024, 0.036, smoothstep(-0.07, -0.01, yb));
+          float soft = 0.008 + 0.12 * max(tb, 0.0);
+          float onBody = smoothstep(-0.27, -0.22, yb) * (1.0 - smoothstep(0.15, 0.19, yb));
+          float body = (1.0 - smoothstep(radius - soft, radius + soft, miss)) * onBody * step(0.0, tb) * vWingBody;
+
+          return max(wing, body) * (1.0 - vWingLook.x);
+        }
+
         // Same as the gallery's CSS --wing-filter (brightness(1.7) contrast(.9) saturate(.8),
         // in sRGB, clamped per step). The shared brightness(--scene-dim) is applied by CSS to
         // the whole canvas, just like to the flat images.
@@ -187,6 +292,7 @@ function createWingMaterial(atlas, { trail = false } = {}) {
       `)
       .replace('#include <map_fragment>', `
         vec3 wingTexel = vec3(1.0);
+        float wingShade = vWingShade;
         #ifdef USE_MAP
           // The atlas is sampled as raw sRGB (filtered in sRGB like the browser scales the
           // gallery <img>), then decoded to linear here for the lit 3D shading. A mip bias
@@ -194,13 +300,18 @@ function createWingMaterial(atlas, { trail = false } = {}) {
           vec4 sampledDiffuseColor = texture2D(map, vMapUv * vAtlasRect.zw + vAtlasRect.xy, vWingLook.y);
           wingTexel = sampledDiffuseColor.rgb;
           diffuseColor *= sRGBTransferEOTF(sampledDiffuseColor);
+          float wingShadowed = wingShadow(map);
+          wingShade *= 1.0 - WING_SHADOW * wingShadowed;
         #endif
         diffuseColor.a *= vWingLook.z;
       `)
+      // The resting shading and the shadows darken the final colour: the wings are lit
+      // bright enough that dimming the light itself would vanish in the tone mapping.
       // Landing on / taking off from a gallery tile: blend from lit 3D shading to the exact
       // look of the flat gallery image, so the hand-over shows no change in contrast.
       .replace('#include <colorspace_fragment>', `
         #include <colorspace_fragment>
+        gl_FragColor.rgb *= wingShade;
         gl_FragColor.rgb = mix(gl_FragColor.rgb, galleryWing(wingTexel), vWingLook.x);
       `)
       // A little of the wing's own colour glows through, so a wing turned away from
@@ -226,7 +337,8 @@ export function createLayoutBuffers(count) {
     trailLooks: new Float32Array(count * 4),
     rects: new Float32Array(count * 4),
     colors: new Float32Array(count * 3),
-    abdomen: new Float32Array(count)
+    abdomen: new Float32Array(count),
+    bodySizes: new Float32Array(count)
   };
 }
 
@@ -285,6 +397,7 @@ export function layoutButterflies(flyers, view, out, time) {
     bodyScale.makeScale(body, body, body);
     matrix.multiplyMatrices(root.matrix, bodyScale);
     matrix.toArray(out.bodyMatrices, slot * 16);
+    out.bodySizes[slot] = body;
 
     const flat = flyer.flatShade || 0;
     const sweep = flyer.sweep || 0;
@@ -309,13 +422,15 @@ export function layoutButterflies(flyers, view, out, time) {
     out.looks[at] = flat;
     out.looks[at + 1] = blur;
     out.looks[at + 2] = 1;
-    out.looks[at + 3] = 0;
+    // How far into its resting pose: the wings take on their soft resting shape and shading.
+    const rest = Math.max(0, Math.min(1, flyer.restShape || 0)) * (1 - flat);
+    out.looks[at + 3] = rest;
     // A faint smear where the wings were half a frame ago, like a camera's motion blur.
     const travel = Math.max(Math.abs(out.poses[at] - trailLeft), Math.abs(out.poses[at + 1] - trailRight));
     out.trailLooks[at] = flat;
     out.trailLooks[at + 1] = blur + 1.2;
     out.trailLooks[at + 2] = travel < .02 ? 0 : Math.min(1, travel / .3) * .34 * (1 - flat);
-    out.trailLooks[at + 3] = 0;
+    out.trailLooks[at + 3] = rest;
 
     const brightness = (time < flyer.exciteUntil || flyer.dragging ? 1 : flyer.opacity) * (1 - farness * .62);
     out.colors[slot * 3] = brightness;
@@ -354,8 +469,8 @@ export default class ButterflyScene {
     this.camera.position.z = 900;
 
     this.scene.add(new THREE.HemisphereLight(0xfff8f0, 0x3a2e24, 2.1));
-    const key = new THREE.DirectionalLight(0xffedda, 3.1);
-    key.position.set(-350, 500, 700);
+    const key = new THREE.DirectionalLight(0xffedda, KEY_INTENSITY);
+    key.position.copy(KEY_LIGHT);
     this.scene.add(key);
     // Fill from below/behind so undersides are lit too; neutral so wings keep true colour.
     const fill = new THREE.DirectionalLight(0xfff2e4, 1.1);
@@ -438,9 +553,11 @@ export default class ButterflyScene {
       instanced(buffers.rects, 4, this.wings, 'atlasRect'),
       instanced(buffers.poses, 4, this.wings, 'wingPose'),
       instanced(buffers.looks, 4, this.wings, 'wingLook'),
+      instanced(buffers.bodySizes, 1, this.wings, 'wingBody'),
       instanced(buffers.rects, 4, this.trailWings, 'atlasRect'),
       instanced(buffers.trails, 4, this.trailWings, 'wingPose'),
       instanced(buffers.trailLooks, 4, this.trailWings, 'wingLook'),
+      instanced(buffers.bodySizes, 1, this.trailWings, 'wingBody'),
       instanced(buffers.abdomen, 1, this.bodies, 'abdomenBend')
     ];
 

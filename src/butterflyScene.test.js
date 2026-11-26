@@ -92,6 +92,23 @@ test('a butterfly resting on its tile renders flat, sharp and with its gallery c
   assert.equal(out.trailLooks[2], 0, 'no motion trail on the tile');
 });
 
+test('a resting butterfly gets its soft wing shape, but never on its gallery tile', () => {
+  const { out } = layout([
+    butterfly({ renderedLayer: -.2, restShape: .7 }),
+    butterfly({ renderedLayer: -.1 }),
+    butterfly({ renderedLayer: 0, restShape: 1, flatShade: 1 })
+  ]);
+  assert.equal(out.looks[3], Math.fround(.7));
+  assert.equal(out.trailLooks[3], Math.fround(.7), 'the motion trail keeps the same shape');
+  assert.equal(out.looks[7], 0, 'a flying butterfly keeps its flight wings');
+  assert.equal(out.looks[11], 0, 'flat on the tile');
+});
+
+test('the body casts its shadow only while it is there', () => {
+  const { out } = layout([butterfly({ renderedLayer: -.1 }), butterfly({ renderedLayer: 0, bodyScale: .25 })]);
+  assert.deepEqual(Array.from(out.bodySizes.slice(0, 2)), [1, .25]);
+});
+
 test('wing poses, sweep, flex and abdomen reach the GPU buffers', () => {
   const { out } = layout([butterfly({ leftFold: .9, rightFold: .8, sweep: -.1, foldVelocity: 20, abdomenBend: .7 })]);
   assert.deepEqual(Array.from(out.poses.slice(0, 4)), [.9, .8, -.1, 20].map(Math.fround));

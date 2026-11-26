@@ -112,6 +112,12 @@ export function startLanding(flyers, targets, frame) {
     flyer.dragging = false;
     flyer.chase = null;
     flyer.pause = 0;
+    // Resting when the tap came: it takes off from its perch, wings easing out of the rest pose.
+    const perched = Boolean(flyer.perch) || Boolean(flyer.unperch);
+    flyer.perch = null;
+    flyer.unperch = null;
+    flyer.pass = null;
+    flyer.passedBy = null;
     if (flyer.takeoff) {
       flyer.angle = flyer.takeoff.angle;
       flyer.takeoff = null;
@@ -134,7 +140,7 @@ export function startLanding(flyers, targets, frame) {
       hz: flyer.beatHz || DEFAULT_BEAT_HZ,
       strokeScale: flyer.strokeScale || 1,
       // Gliding or pausing when the tap came: ease out of the held wing pose.
-      hold: (flyer.glideBlend || 0) > .5 || flyer.pause > 0 ? flyer.leftFold || 0 : null,
+      hold: perched || (flyer.glideBlend || 0) > .5 || flyer.pause > 0 ? flyer.leftFold || 0 : null,
       pathAngle: flyer.angle,
       body: Number.isFinite(flyer.bodyScale) ? flyer.bodyScale : 1,
       flat: flyer.flatShade || 0,
@@ -271,8 +277,18 @@ export function endLanding(flyers) {
     const speed = flyer.cruiseSpeed || 40;
     flyer.vx = Math.cos(flyer.angle) * speed;
     flyer.vy = Math.sin(flyer.angle) * speed;
+    flyer.airspeed = speed;
     flyer.ix = 0;
     flyer.iy = 0;
+    // A fresh journey from the tile it rested on.
+    flyer.route = null;
+    flyer.stops = null;
+    flyer.entering = false;
+    flyer.offstageUntil = 0;
+    flyer.perch = null;
+    flyer.unperch = null;
+    flyer.pass = null;
+    flyer.passedBy = null;
   }
 }
 
@@ -292,6 +308,10 @@ export function startTakeoff(flyers, time) {
     flyer.layerMix = 0;
     flyer.bank = 0;
     flyer.chase = null;
+    flyer.perch = null;
+    flyer.unperch = null;
+    flyer.pass = null;
+    flyer.passedBy = null;
     flyer.pause = 0;
     flyer.turnVelocity = 0;
     flyer.leftFold = 0;
