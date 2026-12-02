@@ -50,25 +50,32 @@ function pairNearest(flyers, slots, frame, order) {
 }
 
 /**
- * Decide which butterfly lands on which gallery tile. The gallery has no fixed order, so
- * the tiles on screen go to the butterflies already flying closest to them, and they
- * settle almost where they are. Only the rest fly off, the leftmost ones to the page on
- * the left and the rightmost ones to the page on the right, so nothing crosses the screen.
+ * Assign nearby tiles when opening the gallery, or restore each butterfly's tile
+ * after it has scattered from the gallery.
  * @param {object[]} flyers
  * @param {{x: number, y: number, width: number, height: number}[]} slots tile picture boxes
  *   in gallery order: centre (0–1 of the screen) and size (px)
  * @param {{width: number, height: number}} frame
+ * @param {boolean} restore use the butterfly ids on the existing slots
  * @returns {{order: (string|null)[], targets: Record<string, {x: number, y: number, width: number}>}}
  *   the flyer id for each slot (null if none), and each flyer's landing target
  */
-export function assignTiles(flyers, slots, frame) {
+export function assignTiles(flyers, slots, frame, restore = false) {
   const order = new Map();
-  const visible = slots.filter(slot => slot.x >= 0 && slot.x <= 1);
-  const left = slots.filter(slot => slot.x < 0);
-  const right = slots.filter(slot => slot.x > 1);
-  const rest = pairNearest(flyers, visible, frame, order).sort((a, b) => a.x - b.x);
-  pairNearest(rest.slice(0, left.length), left, frame, order);
-  pairNearest(rest.slice(left.length), right, frame, order);
+  if (restore) {
+    const byId = new Map(flyers.map(flyer => [flyer.id, flyer]));
+    for (const slot of slots) {
+      const flyer = byId.get(slot.id);
+      if (flyer) order.set(slot, flyer);
+    }
+  } else {
+    const visible = slots.filter(slot => slot.x >= 0 && slot.x <= 1);
+    const left = slots.filter(slot => slot.x < 0);
+    const right = slots.filter(slot => slot.x > 1);
+    const rest = pairNearest(flyers, visible, frame, order).sort((a, b) => a.x - b.x);
+    pairNearest(rest.slice(0, left.length), left, frame, order);
+    pairNearest(rest.slice(left.length), right, frame, order);
+  }
   const targets = {};
   for (const [slot, flyer] of order) {
     const image = flyer.image;
@@ -96,8 +103,8 @@ export function startLanding(flyers, targets, frame) {
     const parallax = flyer.layerScale || 1;
     // Current on-screen velocity in screen fractions per second, so the curve leaves
     // in the direction (and at the speed) the butterfly was already flying.
-    let vx = (flyer.vx || 0) * frame.visualScale * parallax / frame.width + (flyer.ix || 0);
-    let vy = (flyer.vy || 0) * frame.visualScale * parallax / frame.height + (flyer.iy || 0);
+    let vx = ((flyer.vx || 0) * parallax * frame.visualScale + (flyer.windDriftX || 0)) / frame.width + (flyer.ix || 0);
+    let vy = ((flyer.vy || 0) * parallax * frame.visualScale + (flyer.windDriftY || 0)) / frame.height + (flyer.iy || 0);
     const speed = Math.hypot(vx * frame.width, vy * frame.height);
     const maxSpeed = 420 * frame.visualScale;
     if (speed > maxSpeed) {
@@ -111,6 +118,12 @@ export function startLanding(flyers, targets, frame) {
     const excited = frame.time < (flyer.exciteUntil || 0) || flyer.dragging;
     flyer.dragging = false;
     flyer.chase = null;
+    flyer.swipeAt = 0;
+    flyer.swipeKick = 0;
+    flyer.windX = 0;
+    flyer.windY = 0;
+    flyer.windDriftX = 0;
+    flyer.windDriftY = 0;
     flyer.pause = 0;
     // Resting when the tap came: it takes off from its perch, wings easing out of the rest pose.
     const perched = Boolean(flyer.perch) || Boolean(flyer.unperch);
@@ -298,10 +311,13 @@ export function endLanding(flyers) {
 export const TAKEOFF_MS = 1300;
 export const BODY_FADE_MS = 450;
 
-export function startTakeoff(flyers, time) {
+export function startTakeoff(flyers, time, origins = {}) {
   for (const flyer of flyers) {
+    const [left = 0, right = 0] = origins[flyer.id]?.folds || [];
+    const pitch = origins[flyer.id]?.pitch || 0;
     flyer.landing = null;
-    flyer.takeoff = { start: time, angle: flyer.angle };
+    const swipe = Boolean(flyer.swipeAt);
+    flyer.takeoff = { start: flyer.swipeAt || time, duration: swipe ? 490 : TAKEOFF_MS, swipe, angle: flyer.angle, left, right, pitch };
     flyer.angle = UPRIGHT - (flyer.tilt || 0);
     flyer.depth = 0;
     flyer.depthVelocity = 0;
@@ -314,20 +330,26 @@ export function startTakeoff(flyers, time) {
     flyer.passedBy = null;
     flyer.pause = 0;
     flyer.turnVelocity = 0;
-    flyer.leftFold = 0;
-    flyer.rightFold = 0;
-    flyer.trailLeft = 0;
-    flyer.trailRight = 0;
+    flyer.leftFold = left;
+    flyer.rightFold = right;
+    flyer.trailLeft = left;
+    flyer.trailRight = right;
     flyer.foldVelocity = 0;
     flyer.sweep = 0;
+    flyer.renderedLayer = 0;
+    flyer.renderedDepth = 0;
+    flyer.renderedBob = 0;
+    flyer.renderedPitch = pitch;
+    flyer.renderedBank = 0;
+    flyer.renderedSpeed = 0;
     flyer.bodyScale = 0;
     flyer.flatShade = 1;
   }
 }
 
 // Call before advanceFlyer: hands the flight model its own (unblended) heading back.
-export function beforeTakeoffStep(flyer) {
-  if (flyer.takeoff) flyer.angle = flyer.takeoff.angle;
+export function beforeTakeoffStep(flyer, time) {
+  if (flyer.takeoff && time >= flyer.takeoff.start) flyer.angle = flyer.takeoff.angle;
 }
 
 // Call after advanceFlyer: blends the rendered pose from the tile pose into flight.
@@ -341,20 +363,22 @@ export function afterTakeoffStep(flyer, time, elapsed = 0) {
     if (Number.isFinite(flyer.bodyScale) && flyer.bodyScale < 1) flyer.bodyScale = Math.min(1, flyer.bodyScale + (1 - flyer.bodyScale) * ease + .001);
     return;
   }
+  if (time < plan.start) return;
   plan.angle = flyer.angle;
-  const t = clamp((time - plan.start) / TAKEOFF_MS, 0, 1);
+  const t = clamp((time - plan.start) / plan.duration, 0, 1);
   const pose = smooth(0, 1, t);
+  const turn = plan.swipe ? smooth(0, .24, t) : pose;
   const wings = smooth(0, .3, t);
-  flyer.angle = UPRIGHT - (flyer.tilt || 0) + angleDelta(UPRIGHT - (flyer.tilt || 0), plan.angle) * pose;
-  flyer.leftFold *= wings;
-  flyer.rightFold *= wings;
-  flyer.trailLeft *= wings;
-  flyer.trailRight *= wings;
+  flyer.angle = UPRIGHT - (flyer.tilt || 0) + angleDelta(UPRIGHT - (flyer.tilt || 0), plan.angle) * turn;
+  flyer.leftFold = lerp(plan.left, flyer.leftFold, wings);
+  flyer.rightFold = lerp(plan.right, flyer.rightFold, wings);
+  flyer.trailLeft = lerp(plan.left, flyer.trailLeft, wings);
+  flyer.trailRight = lerp(plan.right, flyer.trailRight, wings);
   flyer.foldVelocity *= wings;
   flyer.sweep *= wings;
   flyer.renderedBob *= wings;
   flyer.renderedBank *= pose;
-  flyer.renderedPitch *= pose;
+  flyer.renderedPitch = lerp(plan.pitch, flyer.renderedPitch, pose);
   flyer.renderedDepth *= pose;
   flyer.flatShade = 1 - smooth(0, .7, t);
   flyer.bodyScale = smooth(.1, .6, t);

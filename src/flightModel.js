@@ -343,7 +343,7 @@ function advanceWings(flyer, frame, busy, elapsed, random) {
 
   let hz = (flyer.beatHz || DEFAULT_BEAT_HZ) * (flyer.mode === 'hover' ? .92 : 1); // soft flutter: a touch slower
   // Startled: quicker. A faster bout beats a little quicker too, but stays a lazy beat.
-  if (busy) hz *= 1.3;
+  if (busy) hz *= flyer.swipeAt ? 1.9 : 1.3;
   else if (flyer.burst && flyer.mode === 'powered') hz = Math.max(hz, Math.min(hz * 1.12, 3.2));
   // Coming in to settle, the beat slows.
   if (flyer.perch) hz *= flyer.perch.beat ?? 1;
@@ -866,6 +866,10 @@ function reEnter(flyer, flyers, frame, random) {
   flyer.bank = 0;
   flyer.ix = 0;
   flyer.iy = 0;
+  flyer.windX = 0;
+  flyer.windY = 0;
+  flyer.windDriftX = 0;
+  flyer.windDriftY = 0;
   flyer.pause = 0;
   // It keeps its rhythm of flapping and gliding, and comes in at its flapping speed.
   flyer.airspeed = Math.min(flyer.maxSpeed || Infinity, flyer.cruiseSpeed * (flyer.flapBoost || 1.8));
@@ -901,7 +905,13 @@ function keepJourney(flyer, flyers, frame, random, chase) {
 // ---------------------------------------------------------------------------------------
 // Scatter from the gallery
 
-export function scatterFlyers(flyers, origins, time, reducedMotion = false) {
+export function scatterFlyers(flyers, origins, time, reducedMotion = false, swipe = null) {
+  const swipeX = swipe ? (swipe.x1 - swipe.x0) * (swipe.width || 1) : 0;
+  const swipeY = swipe ? (swipe.y1 - swipe.y0) * (swipe.height || 1) : 0;
+  const directional = !reducedMotion && Math.hypot(swipeX, swipeY) > .001;
+  const horizontal = Math.abs(swipeX) >= Math.abs(swipeY);
+  const forward = (horizontal ? swipeX : swipeY) > 0;
+  const swipeAngle = horizontal ? (forward ? 0 : Math.PI) : (forward ? Math.PI / 2 : -Math.PI / 2);
   flyers.forEach((flyer, index) => {
     const origin = origins[flyer.id];
     const hasVisibleOrigin = !reducedMotion && origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
@@ -911,11 +921,13 @@ export function scatterFlyers(flyers, origins, time, reducedMotion = false) {
     // that edge of the screen rather than appearing out of nowhere.
     const offSide = !reducedMotion && !hasVisibleOrigin && origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)
       ? (origin.x > 1 ? 1 : origin.x < 0 ? -1 : 0) : 0;
+    const reactsToSwipe = directional && !offSide;
     if (hasVisibleOrigin) {
       flyer.x = origin.x;
       flyer.y = origin.y;
     } else if (offSide) {
-      flyer.x = offSide > 0 ? 1.04 : -.04;
+      const margin = directional ? .09 : .04;
+      flyer.x = offSide > 0 ? 1 + margin : -margin;
       flyer.y = .08 + ((seed % 1013) / 1013 + index * .41421356237) % 1 * .84;
     } else {
       flyer.x = .08 + ((seed % 1009) / 1009 + index * .61803398875) % 1 * .84;
@@ -923,27 +935,46 @@ export function scatterFlyers(flyers, origins, time, reducedMotion = false) {
     }
     if (origin && Number.isFinite(origin.size) && origin.size > 0) flyer.size = origin.size;
 
-    const spread = ((seed >>> 7) % 997) / 997;
+    const spread = reactsToSwipe
+      ? (Math.imul(seed ^ (seed >>> 16), 0x45d9f3b) >>> 0) % 997 / 997
+      : ((seed >>> 7) % 997) / 997;
     const angle = offSide ? (offSide > 0 ? Math.PI : 0) + (spread - .5) * 1.1
+      : reactsToSwipe ? swipeAngle + (spread - .5) * .9
       : (seed + index * 977) * 2.399963229728653;
-    const speed = Math.min(flyer.maxSpeed, Math.max(1, flyer.cruiseSpeed * (offSide ? .8 + spread * .9 : 1.45)));
+    const speed = Math.min(flyer.maxSpeed * (reactsToSwipe ? 1.4 : 1),
+      Math.max(1, flyer.cruiseSpeed * (offSide ? .8 + spread * .9 : reactsToSwipe ? .65 + spread * 4 : 1.45)));
     flyer.angle = angle;
     flyer.heading = angle;
     flyer.vx = Math.cos(angle) * speed;
     flyer.vy = Math.sin(angle) * speed;
     flyer.ix = 0;
     flyer.iy = 0;
+    flyer.windX = 0;
+    flyer.windY = 0;
+    flyer.windDriftX = 0;
+    flyer.windDriftY = 0;
     flyer.turnVelocity = 0;
     flyer.wander = 0;
     flyer.airspeed = speed;
     flyer.chase = null;
     flyer.dragging = false;
     flyer.exciteUntil = time + 1200;
+    // Start each column (or row) in order, with a small variation within the group.
+    const position = horizontal ? flyer.x : flyer.y;
+    const progress = clamp(forward ? position : 1 - position, 0, 1);
+    const across = reactsToSwipe ? Math.abs(horizontal ? flyer.y - swipe.y1 : flyer.x - swipe.x1) : 0;
+    flyer.swipeAt = reactsToSwipe ? time + progress * 590 + Math.min(350, across * 650) + spread * 20 : 0;
+    flyer.swipeKick = reactsToSwipe ? 9 + spread * spread * 30 : 0;
+    flyer.swipeSpeed = (590 + spread * 570) * (1.12 - progress * .32);
+    flyer.swipeDuration = 350 + spread * 285;
+    flyer.swipeHeading = swipeAngle;
+    flyer.swipeFan = (spread - .5) * .9;
+    flyer.swipeBend = Math.sin(seed) * .47;
     // A fresh journey; those coming in from past an edge first fly well into view.
     flyer.route = null;
     flyer.stops = null;
     flyer.entering = Boolean(offSide);
-    flyer.offstageUntil = 0;
+    flyer.offstageUntil = directional && offSide ? time + 850 : 0;
     flyer.enterBy = time + 15000;
     // Everyone is in the air after a wave; some settle again before long.
     flyer.perch = null;
@@ -952,6 +983,133 @@ export function scatterFlyers(flyers, origins, time, reducedMotion = false) {
     flyer.pass = null;
     flyer.passedBy = null;
   });
+}
+
+export function reactToSwipe(flyer, dx, dy, time, strength = .8) {
+  const direction = Math.atan2(Math.abs(dx) >= Math.abs(dy) * 2 ? dy * .22 : dy, dx);
+  const pending = time < flyer.swipeAt;
+  const flying = flyer.swipeAt > 0 && !pending && time - flyer.swipeAt < flyer.swipeDuration;
+  const turn = Math.abs(angleDelta(flyer.swipeHeading || 0, direction));
+  if (flying && turn < .24) return;
+
+  flyer.swipeHeading = direction;
+  flyer.swipeFan ??= Math.sin(flyer.phase || 0) * .32;
+  flyer.swipeBend ??= Math.cos(flyer.phase || 0) * .38;
+  if (flying && turn < 1.15) return;
+  if (!pending) {
+    flyer.swipeDuration = 260 + 170 * strength;
+    flyer.swipeSpeed = 310 + 650 * strength;
+    flyer.swipeKick = 5 + 14 * strength;
+  }
+  flyer.heading = direction + flyer.swipeFan;
+  flyer.airspeed = Math.max(flyer.airspeed || 0, flyer.cruiseSpeed);
+  flyer.chase = null;
+  flyer.swipeAt = time;
+  if (flyer.takeoff) {
+    flyer.takeoff.angle = flyer.heading;
+    if (pending) flyer.takeoff.start = time;
+  }
+}
+
+// Use the full pointer segment. A slow cursor can hold the group ahead briefly;
+// a fast cursor can wake a butterfly even if the events skip over its position.
+export function sweepFlyers(flyers, from, to, frame) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < .5) return;
+  const ux = dx / length;
+  const uy = dy / length;
+  const reach = clamp(142 * frame.visualScale, 56, 150);
+  for (const flyer of flyers) {
+    if (flyer.hidden || flyer.dragging || flyer.landing || flyer.offstageUntil > frame.time) continue;
+    if (flyer.x < 0 || flyer.x > 1 || flyer.y < 0 || flyer.y > 1) continue;
+    const x = flyer.x * frame.width - to.x;
+    const y = flyer.y * frame.height - to.y;
+    const ahead = x * ux + y * uy;
+    const along = clamp(ahead, -length, 0);
+    const distance = Math.hypot(x - along * ux, y - along * uy);
+    if (distance < reach) {
+      reactToSwipe(flyer, dx, dy, frame.time, 1 - distance / reach);
+    } else if (flyer.swipeAt > frame.time && ahead > 0 && Math.abs(y * ux - x * uy) < reach
+      && ux * Math.cos(flyer.swipeHeading) + uy * Math.sin(flyer.swipeHeading) > .7) {
+      flyer.swipeAt = Math.max(flyer.swipeAt, frame.time + 65 + ahead * .62);
+      if (flyer.takeoff) flyer.takeoff.start = flyer.swipeAt;
+    }
+  }
+}
+
+// The original hand response: nearby butterflies move radially away from the pointer.
+export function repelFromPointer(flyers, point, frame, force = 120) {
+  const radius = Math.max(120, 280 * frame.visualScale);
+  for (const flyer of flyers) {
+    if (flyer.hidden || flyer.dragging || flyer.landing || flyer.offstageUntil > frame.time) continue;
+    const dx = flyer.x * frame.width - point.x;
+    const dy = flyer.y * frame.height - point.y;
+    const distance = Math.hypot(dx, dy);
+    if (distance > radius) continue;
+    const impulse = force * frame.visualScale * (1 - distance / radius) * (frame.handStrength ?? 1);
+    const safeDistance = Math.max(distance, 1);
+    flyer.ix = clamp((flyer.ix || 0) + dx / safeDistance * impulse / frame.width, -.15, .15);
+    flyer.iy = clamp((flyer.iy || 0) + dy / safeDistance * impulse / frame.height, -.15, .15);
+    flyer.exciteUntil = Math.max(flyer.exciteUntil || 0, frame.time + 1000);
+  }
+}
+
+export function applyWind(flyers, from, to, frame) {
+  const duration = (to.time - from.time) / 1000;
+  if (duration <= 0 || duration > .3) return;
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 2) return;
+  const speed = length / duration;
+  const force = clamp((speed - 80) * .4, 0, 1500) * (frame.gustStrength ?? 1);
+  if (!force) return;
+  const ux = dx / length;
+  const uy = dy / length;
+  const radius = clamp((140 + speed * .03) * frame.visualScale, 110, 330);
+  for (const flyer of flyers) {
+    if (flyer.hidden || flyer.dragging || flyer.landing || flyer.swipeAt || flyer.offstageUntil > frame.time) continue;
+    if (flyer.x < 0 || flyer.x > 1 || flyer.y < 0 || flyer.y > 1) continue;
+    const px = flyer.x * frame.width - from.x;
+    const py = flyer.y * frame.height - from.y;
+    const along = clamp((px * dx + py * dy) / (length * length), 0, 1);
+    const distance = Math.hypot(px - along * dx, py - along * dy);
+    if (distance >= radius) continue;
+    const strength = force * Math.pow(1 - distance / radius, 1.5);
+    const previousX = flyer.windX || 0;
+    const previousY = flyer.windY || 0;
+    const previousSpeed = Math.hypot(previousX, previousY);
+    if (previousSpeed <= strength || previousX * ux + previousY * uy < previousSpeed * .75) {
+      flyer.windX = ux * strength;
+      flyer.windY = uy * strength;
+    }
+    flyer.exciteUntil = Math.max(flyer.exciteUntil || 0, frame.time + 650);
+  }
+}
+
+export function startleAt(flyers, point, frame) {
+  let chosen = null;
+  let nearest = Infinity;
+  for (const flyer of flyers) {
+    if (flyer.perch?.phase !== 'rest' || flyer.hidden || flyer.dragging || flyer.landing) continue;
+    const dx = flyer.x * frame.width - point.x;
+    const dy = flyer.y * frame.height - point.y;
+    const distance = Math.hypot(dx, dy);
+    const radius = Math.max(28, flyer.size * (flyer.layerScale || 1) * frame.visualScale * .55);
+    if (distance > radius || distance >= nearest) continue;
+    chosen = flyer;
+    nearest = distance;
+  }
+  if (!chosen) return null;
+  const dx = chosen.x * frame.width - point.x;
+  const dy = chosen.y * frame.height - point.y;
+  const away = nearest > 1 ? Math.atan2(dy, dx) : chosen.angle || 0;
+  chosen.ix = Math.cos(away) * .04;
+  chosen.iy = Math.sin(away) * .04;
+  chosen.exciteUntil = Math.max(chosen.exciteUntil || 0, frame.time + 1200);
+  return chosen;
 }
 
 // Keeps butterflies out of a screen rectangle (pixels), e.g. the text of a fact.
@@ -976,10 +1134,15 @@ function avoidZone(flyer, frame, screenX, screenY, elapsed) {
       { distance: screenY - top, x: 0, y: -1, fits: top > edgeRoom },
       { distance: bottom - screenY, x: 0, y: 1, fits: bottom < frame.height - edgeRoom }
     ];
-    const exit = exits.reduce((best, candidate) => {
-      const cost = candidate.distance + (candidate.fits ? 0 : 1e6);
-      return cost < best.cost ? { ...candidate, cost } : best;
-    }, { cost: Infinity });
+    const direction = frame.swipeDirection;
+    const exit = direction && Math.hypot(direction.x, direction.y) > .001
+      ? (Math.abs(direction.x) >= Math.abs(direction.y)
+        ? exits[direction.x > 0 ? 1 : 0]
+        : exits[direction.y > 0 ? 3 : 2])
+      : exits.reduce((best, candidate) => {
+        const cost = candidate.distance + (candidate.fits ? 0 : 1e6);
+        return cost < best.cost ? { ...candidate, cost } : best;
+      }, { cost: Infinity });
     flyer.ix += exit.x * .9 * elapsed;
     flyer.iy += exit.y * .9 * elapsed;
     flyer.exciteUntil = Math.max(flyer.exciteUntil, frame.time + 600);
@@ -1000,7 +1163,7 @@ function avoidZone(flyer, frame, screenX, screenY, elapsed) {
 // Chases: two butterflies slowly circle each other for a few seconds, then drift apart.
 
 function canChase(flyer) {
-  return !flyer.hidden && !flyer.dragging && !flyer.landing && !flyer.takeoff && !flyer.entering && !flyer.perch;
+  return !flyer.hidden && !flyer.dragging && !flyer.landing && !flyer.takeoff && !flyer.swipeAt && !flyer.entering && !flyer.perch;
 }
 
 function chaseCentre(chase, time) {
@@ -1127,6 +1290,7 @@ function chaseVelocity(flyer, chase, frame) {
 
 const SETTLE = .7; // s: the wings coming down from the last beat onto the resting pose
 const REST_PITCH = 3; // degrees: the body lies almost flat on its perch…
+const GALLERY_REST_PITCH = 14; // degrees once settled, so the wings lift toward the viewer
 const REST_ABDOMEN = 12 * DEG; // …with the abdomen nearly in line with it
 const REST_SWEEP = -.06; // forewings drawn back at rest, more so when the wings open
 const STARTLE_SHARE = .2; // rests that end in a startle rather than a calm take-off
@@ -1220,7 +1384,7 @@ function disturbance(flyer, flyers, frame, elapsed, random) {
   if (flyer.dragging) return NaN;
   if (frame.time < (flyer.exciteUntil || 0)) {
     const push = Math.hypot(flyer.ix || 0, flyer.iy || 0);
-    return push > 1e-4 ? Math.atan2(flyer.iy * frame.height, flyer.ix * frame.width) : NaN;
+    if (push > 1e-4) return Math.atan2(flyer.iy * frame.height, flyer.ix * frame.width);
   }
   const x = flyer.x * frame.width;
   const y = flyer.y * frame.height;
@@ -1228,6 +1392,7 @@ function disturbance(flyer, flyers, frame, elapsed, random) {
   if (zone) {
     const half = Math.max(flyer.renderedWidth || 0, flyer.renderedHeight || 0, flyer.size * frame.visualScale) / 2;
     if (x > zone.left - half && x < zone.right + half && y > zone.top - half && y < zone.bottom + half) {
+      if (frame.swipeDirection) return Math.atan2(frame.swipeDirection.y, frame.swipeDirection.x);
       return Math.atan2(y - (zone.top + zone.bottom) / 2, x - (zone.left + zone.right) / 2);
     }
   }
@@ -1315,6 +1480,11 @@ function touchDown(flyer, frame, random) {
 
 // The next breath: shallow or deep, never quite the same as the last.
 function nextBreath(flyer, perch, start, random) {
+  if (perch.gallery) {
+    const deep = random() < .45;
+    const open = deep ? range(random, .12, .25) : range(random, .31, .46);
+    return { start, length: range(random, 2250, 3150), depth: perch.closed - open };
+  }
   const deep = random() < DEEP_CHANCE[flyer.bask ? 'basker' : 'closer'];
   const depth = deep ? Math.max(.4, perch.closed - (flyer.restOpen ?? .55) * range(random, .9, 1.1)) : range(random, ...SHALLOW_BREATH);
   return { start, length: range(random, ...(deep ? DEEP_TIME : SHALLOW_TIME)) * 1000, depth };
@@ -1335,11 +1505,14 @@ function breathe(flyer, perch, time, random) {
 function breathAt(perch, time) {
   const breath = perch.breath;
   const t = clamp((time - breath.start) / breath.length, 0, 1);
+  if (perch.gallery) {
+    const open = smoothstep(0, .4, t) * (1 - smoothstep(.49, .91, t));
+    return perch.closed - breath.depth * open;
+  }
   return perch.closed - breath.depth * (.5 - .5 * Math.cos(TAU * t));
 }
 
-function rest(flyer, frame, elapsed, random) {
-  const perch = flyer.perch;
+function rest(flyer, frame, elapsed, random, perch = flyer.perch) {
   const { touch } = perch;
   const settled = smoothstep(0, SETTLE, (frame.time - perch.restStart) / 1000);
   const mix = (from, to) => from + (to - from) * settled;
@@ -1368,6 +1541,35 @@ function rest(flyer, frame, elapsed, random) {
   flyer.vy = 0;
   flyer.ix = 0;
   flyer.iy = 0;
+}
+
+// Explore uses a relaxed V, with a pause after the wings open and before the next breath.
+export function advanceGalleryRest(flyer, frame, perch) {
+  const random = frame.random || Math.random;
+  if (!perch) {
+    perch = {
+      restStart: frame.time,
+      motionAge: 0,
+      gallery: true,
+      closed: clamp((flyer.restClosed ?? 1.15) * .64, .60, .76) * range(random, .95, 1.05),
+      touch: { left: 0, right: 0, sweep: 0, abdomen: ABDOMEN_BEND, pitch: 0, bank: 0, depth: 0 }
+    };
+    perch.breath = nextBreath(flyer, perch, frame.time, random);
+  } else {
+    const pace = .44 + .07 * (.5 + .5 * Math.sin(flyer.phase || 0));
+    perch.motionAge += frame.elapsed * 1000 * pace;
+  }
+  // Use the same breath shape at a slower tempo, including the initial fold.
+  const time = perch.restStart + perch.motionAge;
+  const slowFrame = { ...frame, time, seconds: time / 1000 };
+  rest(flyer, slowFrame, frame.elapsed, random, perch);
+  // Ease from the flat tile into a fixed viewing angle. Only the wings breathe.
+  flyer.sweep = 0;
+  flyer.renderedBank = 0;
+  flyer.renderedPitch = GALLERY_REST_PITCH * flyer.restShape;
+  flyer.flatShade = 1 - flyer.restShape;
+  flyer.bodyScale = flyer.restShape;
+  return perch;
 }
 
 // Off again: calmly, easing into its flight, or startled, bursting away with quick beats
@@ -1489,6 +1691,25 @@ function flightPose(flyer, frame, wings) {
 // ---------------------------------------------------------------------------------------
 
 export function advanceFlyer(flyer, flyers, frame) {
+  let swipeAge = frame.time - flyer.swipeAt;
+  if (flyer.swipeAt && swipeAge < 0 && !frame.reducedMotion) return;
+  // A delayed frame must still show the first dart instead of skipping the whole burst.
+  if (!frame.reducedMotion && flyer.swipeAt && flyer.swipeKick && swipeAge > 75) {
+    flyer.swipeAt = frame.time;
+    if (flyer.takeoff) flyer.takeoff.start = frame.time;
+    swipeAge = 0;
+  }
+  if (flyer.swipeAt && (swipeAge >= flyer.swipeDuration || frame.reducedMotion)) flyer.swipeAt = 0;
+  if (flyer.swipeAt && flyer.swipeKick) {
+    if (flyer.perch) {
+      takeOff(flyer, frame, frame.random || Math.random, true, flyer.swipeHeading);
+    }
+    flyer.heading = flyer.swipeHeading + flyer.swipeFan * .15;
+    flyer.x += Math.cos(flyer.heading) * flyer.swipeKick * frame.visualScale / frame.width;
+    flyer.y += Math.sin(flyer.heading) * flyer.swipeKick * frame.visualScale / frame.height;
+    flyer.exciteUntil = frame.time + 1000;
+    flyer.swipeKick = 0;
+  }
   updateLayer(flyer, frame);
   if (frame.reducedMotion) {
     flyer.perch = null;
@@ -1512,17 +1733,52 @@ export function advanceFlyer(flyer, flyers, frame) {
 
   const elapsed = Math.max(0, frame.elapsed);
   const random = frame.random || Math.random;
+  const windX = flyer.windX || 0;
+  const windY = flyer.windY || 0;
+  const windSpeed = Math.hypot(windX, windY);
+  const windDecay = Math.exp(-2.6 * elapsed);
+  flyer.windX = windX * windDecay;
+  flyer.windY = windY * windDecay;
+  // The wings resist the gust, so the body is carried only after a short lag.
+  const driftMix = 1 - Math.exp(-elapsed / .12);
+  flyer.windDriftX = (flyer.windDriftX || 0) + (windX * .65 - (flyer.windDriftX || 0)) * driftMix;
+  flyer.windDriftY = (flyer.windDriftY || 0) + (windY * .65 - (flyer.windDriftY || 0)) * driftMix;
+  const driftX = flyer.windDriftX;
+  const driftY = flyer.windDriftY;
+  if (flyer.perch && windSpeed > 100) takeOff(flyer, frame, random, true, Math.atan2(-windY, -windX));
   if (flyer.perch && perchStep(flyer, flyers, frame, elapsed, random)) return;
   // Pulled off its perch some other way (e.g. called to a gallery tile): ease out of it.
   if (flyer.restShape && !flyer.unperch) flyer.restShape = flyer.restShape < .01 ? 0 : flyer.restShape * Math.exp(-elapsed / .3);
   const lastLeft = flyer.leftFold;
-  const excited = frame.time < flyer.exciteUntil || flyer.dragging;
+  const excited = frame.time < flyer.exciteUntil || flyer.dragging || windSpeed > 80;
   const chase = flyer.chase && !flyer.chase.ended && !flyer.dragging ? flyer.chase : null;
   const busy = excited || Boolean(chase);
   if (!Number.isFinite(flyer.heading)) flyer.heading = flyer.angle || 0;
 
   if (!flyer.dragging) updateMode(flyer, elapsed, busy, random);
   const wings = advanceWings(flyer, frame, busy, elapsed, random);
+  if (flyer.swipeAt) {
+    // A quick dash, a small course correction, then back into free flight.
+    const progress = swipeAge / flyer.swipeDuration;
+    const burst = Math.pow(1 - progress, 1.5) * (1 + wings.surge * .28);
+    const speed = flyer.airspeed + flyer.swipeSpeed * burst;
+    const spread = .15 + .85 * smoothstep(.1, .65, progress);
+    flyer.heading = flyer.swipeHeading + flyer.swipeFan * spread
+      + flyer.swipeBend * smoothstep(.12, .75, progress) + .075 * Math.sin(TAU * wings.cycle) * Math.sin(Math.PI * progress);
+    flyer.angle = flyer.heading;
+    flyer.vx = Math.cos(flyer.heading) * speed;
+    flyer.vy = Math.sin(flyer.heading) * speed;
+    flyer.screenVx = flyer.vx * frame.visualScale;
+    flyer.screenVy = flyer.vy * frame.visualScale;
+    flyer.x += flyer.screenVx * elapsed / frame.width;
+    flyer.y += flyer.screenVy * elapsed / frame.height;
+    flyer.ix = 0;
+    flyer.iy = 0;
+    flyer.renderedSpeed = speed * frame.visualScale;
+    flightPose(flyer, frame, wings);
+    if (flyer.unperch) blendUnperch(flyer, frame, elapsed, lastLeft);
+    return;
+  }
   if (!flyer.dragging && flyer.glideQueued && wings.reachedBottom) enterGlide(flyer, random);
   const glide = flyer.glideBlend;
   // Out of sight past an edge, waiting to fly back in.
@@ -1701,6 +1957,11 @@ export function advanceFlyer(flyer, flyers, frame) {
       flyer.turnVelocity += (wanted - flyer.turnVelocity) * (1 - Math.exp(-elapsed / TURN_EASE));
       flyer.turnVelocity = clamp(flyer.turnVelocity, -limit, limit);
       flyer.heading += flyer.turnVelocity * elapsed;
+      if (windSpeed > 80) {
+        const intoWind = Math.atan2(-windY, -windX);
+        const correction = angleDelta(flyer.heading, intoWind) * (1 - Math.exp(-2.5 * elapsed));
+        flyer.heading += clamp(correction, -2.2 * elapsed, 2.2 * elapsed);
+      }
     }
     // Intent follows where the butterfly is actually going once something has pushed it.
     const speedNow = Math.hypot(flyer.vx, flyer.vy);
@@ -1756,11 +2017,13 @@ export function advanceFlyer(flyer, flyers, frame) {
     flyer.iy = clamp(flyer.iy, -.15, .15);
     // The body is pushed forward at the clap and eases through the downstroke.
     const surge = 1 + wings.surge * SURGE * (flyer.mode === 'hover' ? .6 : 1) * (chase ? .5 : 1);
-    // Parallax: distant butterflies cross the screen more slowly, near ones faster.
-    flyer.x += (flyer.vx * surge * visualScale * parallax / frame.width + flyer.ix) * elapsed;
-    flyer.y += (flyer.vy * surge * visualScale * parallax / frame.height + flyer.iy) * elapsed;
-    flyer.screenVx = flyer.vx * visualScale * parallax + flyer.ix * frame.width;
-    flyer.screenVy = flyer.vy * visualScale * parallax + flyer.iy * frame.height;
+    // Parallax affects flight; the gust carries the butterfly across the screen.
+    const flightX = flyer.vx * visualScale * parallax;
+    const flightY = flyer.vy * visualScale * parallax;
+    flyer.screenVx = flightX + flyer.ix * frame.width + driftX;
+    flyer.screenVy = flightY + flyer.iy * frame.height + driftY;
+    flyer.x += (flyer.screenVx + flightX * (surge - 1)) * elapsed / frame.width;
+    flyer.y += (flyer.screenVy + flightY * (surge - 1)) * elapsed / frame.height;
     const decay = Math.exp(-2.6 * elapsed);
     flyer.ix *= decay;
     flyer.iy *= decay;
@@ -1779,15 +2042,16 @@ export function advanceFlyer(flyer, flyers, frame) {
       flyer.depthVelocity *= -.35;
     }
 
-    const motionX = flyer.vx * surge * visualScale + flyer.ix * frame.width;
-    const motionY = flyer.vy * surge * visualScale + flyer.iy * frame.height;
-    const facingX = flyWhereFacing ? aimX * visualScale + flyer.ix * frame.width : motionX;
-    const facingY = flyWhereFacing ? aimY * visualScale + flyer.iy * frame.height : motionY;
+    const motionX = flyer.vx * surge * visualScale + flyer.ix * frame.width + driftX;
+    const motionY = flyer.vy * surge * visualScale + flyer.iy * frame.height + driftY;
+    const facingX = flyWhereFacing && windSpeed < 40 ? aimX * visualScale + flyer.ix * frame.width : motionX;
+    const facingY = flyWhereFacing && windSpeed < 40 ? aimY * visualScale + flyer.iy * frame.height : motionY;
     if (Math.hypot(facingX, facingY) > .5) {
       // The body turns towards where it is going, but never faster than a calm turn: at
       // this slow pace a nudge from a neighbour moves the butterfly, it doesn't spin it.
       const bodyLimit = (excited ? 5 : chase ? 1.5 : 1) * elapsed;
-      const bodyTurn = angleDelta(flyer.angle, Math.atan2(facingY, facingX)) * (1 - Math.exp(-4 * elapsed));
+      const bearing = windSpeed > 80 ? Math.atan2(-windY, -windX) : Math.atan2(facingY, facingX);
+      const bodyTurn = angleDelta(flyer.angle, bearing) * (1 - Math.exp(-4 * elapsed));
       flyer.angle += clamp(bodyTurn, -bodyLimit, bodyLimit);
     }
     const turnVelocity = angleDelta(previousAngle, flyer.angle) / Math.max(elapsed, .001);
@@ -1800,7 +2064,7 @@ export function advanceFlyer(flyer, flyers, frame) {
     else flyer.pass = null;
     if (layered) moveLayer(flyer, elapsed, random, excited);
     keepJourney(flyer, flyers, frame, random, chase);
-    if (frame.resting && layered && !flyer.unperch) seekPerch(flyer, flyers, frame, elapsed, random, excited, chase);
+    if (frame.resting && layered && !flyer.unperch && windSpeed < 40) seekPerch(flyer, flyers, frame, elapsed, random, excited, chase);
   }
 
   flightPose(flyer, frame, wings);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceFlyer, createFlightProfile, DEPTH_NEAR, gatheringSpots, scatterFlyers, updateChases } from './flightModel.js';
+import { advanceFlyer, advanceGalleryRest, applyWind, createFlightProfile, DEPTH_NEAR, gatheringSpots, reactToSwipe, repelFromPointer, scatterFlyers, startleAt, sweepFlyers, updateChases } from './flightModel.js';
 
 function seededRandom(seed) {
   return () => {
@@ -24,6 +24,45 @@ test('profiles cover distinct flight styles, tempos, and glide durations', () =>
   const gliderGlides = profiles.filter(profile => profile.style === 'glider').map(profile => profile.glideDuration);
   const darterGlides = profiles.filter(profile => profile.style === 'darter').map(profile => profile.glideDuration);
   assert.ok(Math.min(...gliderGlides) > Math.max(...darterGlides));
+});
+
+test('gust strength scales the wind a pointer movement creates', () => {
+  const makeTarget = () => ({ x: .5, y: .5, windX: 0, windY: 0 });
+  const from = { x: 300, y: 500, time: 0 };
+  const to = { x: 700, y: 500, time: 100 };
+  const frame = { time: 100, width: 1000, height: 1000, visualScale: 1 };
+  const gentle = makeTarget();
+  const strong = makeTarget();
+
+  applyWind([gentle], from, to, { ...frame, gustStrength: .5 });
+  applyWind([strong], from, to, { ...frame, gustStrength: 1.5 });
+
+  assert.ok(gentle.windX > 0);
+  assert.ok(Math.abs(strong.windX - gentle.windX * 3) < .001);
+});
+
+test('repel moves nearby butterflies away from the hand on both sides', () => {
+  const left = makeFlyer({ x: .45, y: .5, ix: 0, iy: 0 });
+  const right = makeFlyer({ x: .55, y: .5, ix: 0, iy: 0 });
+  const far = makeFlyer({ x: .9, y: .5, ix: 0, iy: 0 });
+  repelFromPointer([left, right, far], { x: 500, y: 400 }, frame({ width: 1000, height: 800, time: 1000 }), 65);
+
+  assert.ok(left.ix < 0, 'the left butterfly moves left');
+  assert.ok(right.ix > 0, 'the right butterfly moves right');
+  assert.equal(far.ix, 0, 'a distant butterfly stays unaffected');
+  assert.equal(left.windX || 0, 0, 'repel does not start a wind gust');
+});
+
+test('repel strength changes the outward impulse', () => {
+  const weak = makeFlyer({ x: .6, y: .5, ix: 0 });
+  const strong = makeFlyer({ x: .6, y: .5, ix: 0 });
+  const point = { x: 500, y: 400 };
+  const step = frame({ width: 1000, height: 800, time: 1000 });
+  repelFromPointer([weak], point, { ...step, handStrength: .5 }, 40);
+  repelFromPointer([strong], point, { ...step, handStrength: 1.5 }, 40);
+
+  assert.ok(weak.ix > 0);
+  assert.ok(Math.abs(strong.ix - weak.ix * 3) < .001);
 });
 
 test('profile numbers are finite and viewing traits stay within natural ranges', () => {
@@ -809,6 +848,19 @@ test('scatter sends butterflies whose tiles are scrolled off-screen in from that
   for (const flyer of [right, left]) assert.ok(flyer.y >= .08 && flyer.y <= .92);
 });
 
+test('a swipe still brings off-screen gallery butterflies in from their own edge', () => {
+  const right = makeFlyer({ id: 'right' });
+  const left = makeFlyer({ id: 'left' });
+  scatterFlyers([right, left], {
+    right: { x: 1.4, y: .5, size: 100 },
+    left: { x: -.3, y: .5, size: 100 }
+  }, 1000, false, { x0: .2, y0: .5, x1: .3, y1: .5 });
+  assert.ok(right.vx < 0, 'the right tile enters from the right');
+  assert.ok(left.vx > 0, 'the left tile enters from the left');
+  assert.equal(right.swipeAt, 0);
+  assert.equal(left.swipeAt, 0);
+});
+
 test('scatter starts bounded excited flight with finite state', () => {
   const first = makeFlyer({ id: 'first' });
   const second = makeFlyer({ id: 'second' });
@@ -822,6 +874,302 @@ test('scatter starts bounded excited flight with finite state', () => {
     for (const key of ['x', 'y', 'vx', 'vy', 'angle', 'heading']) assert.ok(Number.isFinite(flyer[key]), `${key} must be finite`);
   }
   assert.notDeepEqual([first.vx, first.vy], [second.vx, second.vy]);
+});
+
+test('a gallery swipe launches butterflies along the hand path at varied times and speeds', () => {
+  const origins = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`swipe-${index}`, {
+    x: .15 + index * .06, y: .5, size: 90
+  }]));
+  const swipe = { x0: .1, y0: .5, x1: .18, y1: .5 };
+  const right = Array.from({ length: 12 }, (_, index) => makeFlyer({ id: `swipe-${index}` }));
+  const left = Array.from({ length: 12 }, (_, index) => makeFlyer({ id: `swipe-${index}` }));
+
+  scatterFlyers(right, origins, 1000, false, swipe);
+  scatterFlyers(left, origins, 1000, false, { ...swipe, x0: .9, x1: .82 });
+
+  assert.ok(right.every(flyer => flyer.vx > 0), 'left-to-right swipe pushes right');
+  assert.ok(left.every(flyer => flyer.vx < 0), 'right-to-left swipe pushes left');
+  assert.ok(right.at(-1).swipeAt - right[0].swipeAt > 150, 'the reaction continues across the arrangement after a short swipe');
+  assert.ok(left[0].swipeAt - left.at(-1).swipeAt > 150, 'a reverse swipe clears the arrangement in reverse order');
+  assert.ok(new Set(right.map(flyer => Math.round(flyer.vx))).size > 4, 'butterflies leave at different speeds');
+  assert.ok(right.some(flyer => flyer.swipeKick > 25), 'some make a sharper initial escape');
+});
+
+test('a butterfly waits for the passing swipe, then jerks in its direction', () => {
+  const flyer = makeFlyer({ id: 'late' });
+  scatterFlyers([flyer], { late: { x: .65, y: .5, size: 90 } }, 1000, false,
+    { x0: .1, y0: .5, x1: .9, y1: .5 });
+  const startX = flyer.x;
+  advanceFlyer(flyer, [flyer], frame({ time: flyer.swipeAt - 1 }));
+  assert.equal(flyer.x, startX);
+  advanceFlyer(flyer, [flyer], frame({ time: flyer.swipeAt + 1 }));
+  assert.ok(flyer.x > startX + .005, 'the first movement is immediately visible');
+});
+
+test('a swipe started inside the grid sends a fast, ordered front across both sides', () => {
+  for (const direction of [1, -1]) {
+    const flyers = [.1, .25, .4, .55, .7, .85].map((x, index) => makeFlyer({ id: `front-${index}`, x }));
+    const origins = Object.fromEntries(flyers.map(flyer => [flyer.id, { x: flyer.x, y: .5, size: 90 }]));
+    const swipe = { x0: .5, y0: .5, x1: .5 + direction * .07, y1: .5, width: 1920, height: 1080 };
+    scatterFlyers(flyers, origins, 1000, false, swipe);
+    const ordered = direction > 0 ? flyers : flyers.toReversed();
+    const launchTimes = ordered.map(flyer => flyer.swipeAt);
+
+    for (let index = 1; index < launchTimes.length; index++) {
+      assert.ok(launchTimes[index] - launchTimes[index - 1] > 40, 'each group takes its turn');
+    }
+
+    const first = ordered[0];
+    const start = first.x;
+    const random = seededRandom(17);
+    for (let time = first.swipeAt; time < launchTimes[0] + 110; time += 1000 / 60) {
+      advanceFlyer(first, flyers, frame({ time, seconds: time / 1000, elapsed: 1 / 60, width: 1920, height: 1080, random }));
+    }
+    assert.ok((first.x - start) * direction * 1920 > 60, 'the leading butterfly darts visibly in the swipe direction');
+  }
+});
+
+test('the fastest swipe responders can leave the screen', () => {
+  const flyers = Array.from({ length: 20 }, (_, index) => makeFlyer({ id: `escape-${index}` }));
+  const origins = Object.fromEntries(flyers.map((flyer, index) => [flyer.id, {
+    x: .74 + index * .01, y: .5, size: 90
+  }]));
+  scatterFlyers(flyers, origins, 1000, false, { x0: .1, y0: .5, x1: .9, y1: .5, width: 1920, height: 1080 });
+  let furthest = 0;
+  for (let step = 0; step < 120; step++) {
+    const time = 1000 + step * 1000 / 60;
+    for (const flyer of flyers) {
+      advanceFlyer(flyer, flyers, frame({ time, seconds: time / 1000, elapsed: 1 / 60,
+        width: 1920, height: 1080, random: seededRandom(12) }));
+      furthest = Math.max(furthest, flyer.x);
+    }
+  }
+  assert.ok(furthest > 1.05, `fastest flyer only reached ${furthest.toFixed(2)} of the screen`);
+});
+
+test('a delayed render frame still shows the first sideways dart', () => {
+  const flyer = makeFlyer({ id: 'late-frame' });
+  scatterFlyers([flyer], { [flyer.id]: { x: .5, y: .5, size: 95 } }, 1000, false,
+    { x0: .7, y0: .5, x1: .5, y1: .5 });
+  advanceFlyer(flyer, [flyer], frame({ time: 2500, elapsed: 1 / 60 }));
+  assert.ok(flyer.x < .48);
+  assert.ok(Math.abs(flyer.vy) < Math.abs(flyer.vx) * .1);
+});
+
+test('a butterfly can bend its escape path while continuing along the swipe', () => {
+  const flyer = makeFlyer({ id: 'curving' });
+  scatterFlyers([flyer], { curving: { x: .2, y: .5, size: 90 } }, 1000, false,
+    { x0: .1, y0: .5, x1: .8, y1: .5, width: 1920, height: 1080 });
+  const start = flyer.swipeAt;
+  const initialHeading = flyer.heading;
+  const random = seededRandom(5);
+  for (let age = 0; age < 300; age += 1000 / 60) {
+    advanceFlyer(flyer, [flyer], frame({ time: start + age, elapsed: 1 / 60, width: 1920, height: 1080, random }));
+    assert.ok(flyer.vx > 0);
+  }
+  assert.ok(Math.abs(angleDelta(initialHeading, flyer.heading)) > .05);
+});
+
+test('a passing cursor starts a waiting butterfly and can redirect it on reversal', () => {
+  const flyer = makeFlyer({ id: 'nearby' });
+  scatterFlyers([flyer], { nearby: { x: .8, y: .5, size: 90 } }, 1000, false,
+    { x0: .1, y0: .5, x1: .2, y1: .5 });
+  const originalX = flyer.x;
+  reactToSwipe(flyer, 30, 2, 1070);
+  advanceFlyer(flyer, [flyer], frame({ time: 1070, elapsed: 1 / 60 }));
+  assert.ok(flyer.x > originalX);
+  const reachedX = flyer.x;
+  reactToSwipe(flyer, -30, 1, 1110);
+  advanceFlyer(flyer, [flyer], frame({ time: 1110, elapsed: 1 / 60 }));
+  assert.ok(flyer.x < reachedX);
+});
+
+test('the cursor starts nearby butterflies immediately and keeps the group ahead queued', () => {
+  const near = makeFlyer({ id: 'near', x: .45, y: .5 });
+  const ahead = makeFlyer({ id: 'ahead', x: .65, y: .5 });
+  const outside = makeFlyer({ id: 'outside', x: .45, y: .1 });
+  const flyers = [near, ahead, outside];
+  scatterFlyers(flyers, Object.fromEntries(flyers.map(flyer => [flyer.id, flyer])), 1000, false,
+    { x0: .4, y0: .5, x1: .45, y1: .5 });
+  const queued = ahead.swipeAt;
+  const untouched = outside.swipeAt;
+  const step = frame({ time: 1250 });
+  sweepFlyers(flyers, { x: 390, y: 400 }, { x: 448, y: 400 }, step);
+  assert.equal(near.swipeAt, step.time);
+  assert.ok(ahead.swipeAt > queued);
+  assert.equal(outside.swipeAt, untouched);
+});
+
+test('a new cursor pass makes a butterfly in free flight dart along a diagonal', () => {
+  const flyer = makeFlyer({ x: .5, y: .5 });
+  const step = frame({ width: 1000, height: 800, time: 1500, elapsed: 1 / 60 });
+  sweepFlyers([flyer], { x: 526, y: 424 }, { x: 491, y: 394 }, step);
+  advanceFlyer(flyer, [flyer], step);
+  assert.ok(flyer.x < .5 && flyer.y < .5, 'the butterfly immediately follows both components of the cursor motion');
+});
+
+test('a fast hand sweep pushes nearby butterflies in its direction more than a slow sweep', () => {
+  const fast = makeFlyer({ x: .5, y: .5 });
+  const slow = makeFlyer({ x: .5, y: .5 });
+  const far = makeFlyer({ x: .5, y: .1 });
+  const step = frame({ time: 1000 });
+  applyWind([fast, far], { x: 400, y: 400, time: 960 }, { x: 600, y: 400, time: 1000 }, step);
+  applyWind([slow], { x: 400, y: 400, time: 750 }, { x: 600, y: 400, time: 1000 }, step);
+  assert.ok(fast.windX > slow.windX * 3, `fast ${fast.windX}, slow ${slow.windX}`);
+  assert.ok(fast.windX > 500, `fast sweep produces only ${fast.windX} px/s`);
+  assert.equal(fast.windY, 0);
+  assert.equal(far.windX, undefined);
+});
+
+test('repeated pointer samples do not amplify the same wind speed', () => {
+  const flyer = makeFlyer({ x: .5, y: .5 });
+  for (let i = 0; i < 10; i++) {
+    applyWind([flyer], { x: 480, y: 400, time: i * 16 },
+      { x: 520, y: 400, time: (i + 1) * 16 }, frame({ time: (i + 1) * 16 }));
+  }
+  assert.ok(flyer.windX < 1000, `sampling amplified a 2500 px/s hand speed to ${flyer.windX} px/s`);
+});
+
+test('a trailing pointer sample does not erase the strongest part of a gust', () => {
+  const flyer = makeFlyer({ x: .5, y: .5 });
+  applyWind([flyer], { x: 400, y: 400, time: 0 }, { x: 520, y: 400, time: 60 }, frame({ time: 60 }));
+  const peak = flyer.windX;
+  applyWind([flyer], { x: 600, y: 400, time: 60 }, { x: 720, y: 400, time: 120 }, frame({ time: 120 }));
+  assert.ok(flyer.windX > peak * .8, `trailing sample reduced gust from ${peak} to ${flyer.windX}`);
+});
+
+test('a wind gust carries a butterfly after the hand passes, then fades', () => {
+  const flyer = makeFlyer({ x: .5, y: .5, vx: 0, vy: 0 });
+  const step = frame({ time: 1000, elapsed: 1 / 60, ambient: true, random: seededRandom(7) });
+  applyWind([flyer], { x: 400, y: 400, time: 940 }, { x: 600, y: 400, time: 1000 }, step);
+  const startingWind = flyer.windX;
+  const start = flyer.x;
+  for (let i = 0; i < 60; i++) {
+    advanceFlyer(flyer, [flyer], step);
+    step.time += 1000 / 60;
+    step.seconds += 1 / 60;
+  }
+  assert.ok(flyer.x - start > .15, `wind carried butterfly only ${(flyer.x - start) * 1000} px`);
+  assert.ok(flyer.windX < startingWind * .2, `wind kept ${flyer.windX} of ${startingWind}`);
+});
+
+test('a butterfly initially resists a gust instead of instantly matching its speed', () => {
+  const flyer = makeFlyer({ x: .5, y: .5, vx: 0, vy: 0 });
+  const step = frame({ time: 1000, elapsed: 1 / 60, random: seededRandom(7) });
+  applyWind([flyer], { x: 400, y: 400, time: 940 }, { x: 600, y: 400, time: 1000 }, step);
+  const gustSpeed = flyer.windX;
+  advanceFlyer(flyer, [flyer], step);
+  assert.ok(flyer.screenVx > 0 && flyer.screenVx < gustSpeed * .45,
+    `initial motion ${flyer.screenVx} px/s matched the ${gustSpeed} px/s gust too easily`);
+});
+
+test('a butterfly faces into a rightward gust while still being carried right', () => {
+  const flyer = makeFlyer({ x: .5, y: .5, angle: -Math.PI / 2, heading: -Math.PI / 2, vx: 0, vy: -70 });
+  const step = frame({ time: 1000, seconds: 1, elapsed: 1 / 60, random: seededRandom(7) });
+  applyWind([flyer], { x: 400, y: 400, time: 940 }, { x: 600, y: 400, time: 1000 }, step);
+  const start = flyer.x;
+  for (let i = 0; i < 30; i++) {
+    advanceFlyer(flyer, [flyer], step);
+    step.time += 1000 / 60;
+    step.seconds += 1 / 60;
+  }
+  assert.ok(flyer.x > start + .04, 'the wind still carries it right');
+  assert.ok(Math.cos(flyer.angle) < -.05, `body faces downwind at ${flyer.angle} radians`);
+});
+
+test('a strong gust lifts a resting butterfly into the wind', () => {
+  const flyer = makeFlyer({ x: .5, y: .5, perch: {
+    phase: 'rest', restStart: 0, until: 10000, closed: 1.1,
+    touch: { left: 1, right: 1, sweep: 0, abdomen: 0, pitch: 0, bank: 0, depth: 0 },
+    breath: { start: 0, length: 5000, depth: .2 }
+  } });
+  const step = frame({ time: 1000, elapsed: 1 / 60, ambient: true, layered: true, resting: true, random: seededRandom(7) });
+  applyWind([flyer], { x: 600, y: 400, time: 950 }, { x: 400, y: 400, time: 1000 }, step);
+  advanceFlyer(flyer, [flyer], step);
+  assert.equal(flyer.perch, null);
+  assert.ok(Math.cos(flyer.heading) > 0, 'it takes off facing into the leftward wind');
+  for (let i = 0; i < 20; i++) {
+    step.time += 1000 / 60;
+    step.seconds += 1 / 60;
+    advanceFlyer(flyer, [flyer], step);
+  }
+  assert.ok(flyer.x < .5, 'the butterfly eventually drifts with the leftward gust');
+});
+
+test('a nearby gust startles a resting butterfly while a faint gust leaves it resting', () => {
+  const perch = () => ({
+    phase: 'rest', restStart: 0, until: 10000, closed: 1.1,
+    touch: { left: 1, right: 1, sweep: 0, abdomen: 0, pitch: 0, bank: 0, depth: 0 },
+    breath: { start: 0, length: 5000, depth: .2 }
+  });
+  const near = makeFlyer({ x: .5, y: .59, perch: perch() });
+  const faint = makeFlyer({ x: .5, y: .63, perch: perch() });
+  const step = frame({ time: 1000, elapsed: 1 / 60, layered: true, resting: true, random: seededRandom(7) });
+  applyWind([near, faint], { x: 400, y: 400, time: 800 }, { x: 600, y: 400, time: 1000 }, step);
+  advanceFlyer(near, [near], step);
+  advanceFlyer(faint, [faint], step);
+  assert.equal(near.perch, null, 'nearby hand movement causes an immediate takeoff');
+  assert.equal(faint.perch?.phase, 'rest', 'faint wind does not repeatedly startle resting butterflies');
+});
+
+test('touching a resting butterfly startles it without disturbing one farther away', () => {
+  const near = makeFlyer({ x: .5, y: .5, perch: {
+    phase: 'rest', restStart: 0, until: 10000, closed: 1.1,
+    touch: { left: 1, right: 1, sweep: 0, abdomen: 0, pitch: 0, bank: 0, depth: 0 },
+    breath: { start: 0, length: 5000, depth: .2 }
+  } });
+  const far = makeFlyer({ x: .8, y: .5, perch: { phase: 'rest' } });
+  const step = frame({ time: 1000, elapsed: 1 / 60, layered: true, resting: true, random: seededRandom(7) });
+  assert.equal(startleAt([near, far], { x: 480, y: 400 }, step), near);
+  assert.equal(far.exciteUntil, 0);
+  advanceFlyer(near, [near], step);
+  assert.equal(near.perch, null, 'touch triggers takeoff on the next frame');
+  assert.ok(near.vx > 0, 'it flees away from the touch');
+  for (let i = 0; i < 18; i++) {
+    step.time += 1000 / 60;
+    step.seconds += 1 / 60;
+    advanceFlyer(near, [near], step);
+  }
+  assert.ok((near.x - .5) * step.width > 20, 'the startle makes it visibly fly away');
+});
+
+test('an Explore butterfly eases into a fixed tilt and breathes on its tile', () => {
+  const tile = makeFlyer();
+  const random = () => .2;
+  const perch = advanceGalleryRest(tile, frame({ time: 1000, random }));
+  assert.deepEqual([tile.leftFold, tile.rightFold, tile.flatShade, tile.renderedPitch], [0, 0, 1, 0]);
+  const folds = [];
+  for (let i = 1; i <= 300; i++) {
+    const step = frame({ time: 1000 + i * 1000 / 60, elapsed: 1 / 60, random });
+    advanceGalleryRest(tile, step, perch);
+    folds.push(tile.leftFold);
+    assert.deepEqual([tile.x, tile.y], [.5, .5]);
+    assert.deepEqual([tile.sweep, tile.renderedBank], [0, 0]);
+    if (i > 100) assert.equal(tile.renderedPitch, 14);
+  }
+  assert.ok(Math.max(...folds) < .8);
+  assert.ok(Math.min(...folds.slice(100)) < .25);
+  assert.ok(folds.slice(1).every((fold, i) => Math.abs(fold - folds[i]) < .025));
+  assert.ok(folds.slice(100).some((fold, i, late) => fold < .25 && fold === late[i + 12]), 'the open pose pauses');
+  assert.equal(tile.flatShade, 0);
+});
+
+test('the first dart follows a horizontal swipe and butterflies farther from the hand wait longer', () => {
+  for (const sign of [-1, 1]) {
+    const near = makeFlyer({ id: 'on-path', x: .5, y: .5 });
+    const far = makeFlyer({ id: 'over-path', x: .5, y: .14 });
+    const flyers = [near, far];
+    scatterFlyers(flyers, Object.fromEntries(flyers.map(flyer => [flyer.id, flyer])), 1000, false,
+      { x0: .5 - sign * .06, y0: .5, x1: .5, y1: .51 });
+    assert.ok(far.swipeAt - near.swipeAt > 180);
+    const step = frame({ time: 1000, elapsed: 1 / 60 });
+    sweepFlyers(flyers, { x: 500 - sign * 60, y: 400 }, { x: 500, y: 409 }, step);
+    advanceFlyer(near, flyers, step);
+    const dx = (near.x - .5) * step.width;
+    const dy = (near.y - .5) * step.height;
+    assert.ok(dx * sign > 12, 'immediate sideways dart');
+    assert.ok(Math.abs(dy / dx) < .12, 'a little hand wobble never turns into an upward gust');
+  }
 });
 
 test('reduced-motion scatter leaves the aligned origin and then stays static', () => {
@@ -850,6 +1198,17 @@ test('butterflies inside an avoid zone fly out of it and stay clear', () => {
   const y = flyer.y * 1080;
   const inside = x > avoid.left - 40 && x < avoid.right + 40 && y > avoid.top - 40 && y < avoid.bottom + 40;
   assert.equal(inside, false, `flyer still overlaps text at ${x.toFixed(0)},${y.toFixed(0)}`);
+});
+
+test('text clearance follows the swipe instead of the nearest vertical exit', () => {
+  const flyer = makeFlyer({ x: .5, y: .5, size: 80 });
+  advanceFlyer(flyer, [flyer], frame({
+    avoid: { left: 300, right: 700, top: 300, bottom: 500 },
+    swipeDirection: { x: 1, y: 0 },
+    width: 1000, height: 800, elapsed: 1 / 60
+  }));
+  assert.ok(flyer.ix > 0, 'the text pushes the butterfly right with the swipe');
+  assert.ok(Math.abs(flyer.iy) < flyer.ix * .1, 'the text does not blow it upward or downward');
 });
 
 // A pond where butterflies settle and rest: up to 40 of them at their own heights, spread out.

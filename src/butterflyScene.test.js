@@ -109,6 +109,16 @@ test('the body casts its shadow only while it is there', () => {
   assert.deepEqual(Array.from(out.bodySizes.slice(0, 2)), [1, .25]);
 });
 
+test('the extra wing shadow only builds as an Explore butterfly settles', () => {
+  const { out } = layout([
+    butterfly({ restShape: 1 }),
+    butterfly({ galleryBreathing: true, restShape: 1, flatShade: 1 }),
+    butterfly({ galleryBreathing: true, restShape: .5, flatShade: .5 }),
+    butterfly({ galleryBreathing: true, restShape: 1 })
+  ]);
+  assert.deepEqual(Array.from(out.galleryShadows), [0, 0, .25, 1]);
+});
+
 test('wing poses, sweep, flex and abdomen reach the GPU buffers', () => {
   const { out } = layout([butterfly({ leftFold: .9, rightFold: .8, sweep: -.1, foldVelocity: 20, abdomenBend: .7 })]);
   assert.deepEqual(Array.from(out.poses.slice(0, 4)), [.9, .8, -.1, 20].map(Math.fround));

@@ -144,10 +144,12 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         attribute vec4 wingLook; // flat (gallery) shading, depth blur, opacity, resting shape
         attribute float wingSide;
         attribute float wingBody; // how much of the 3D body is there (shrinks onto a tile)
+        attribute float galleryShadow;
         uniform vec3 wingLightDir; // towards the key light, world space
         varying vec4 vAtlasRect;
         varying vec4 vWingLook;
         varying float vWingShade;
+        varying float vGalleryShadow;
         varying vec4 vWingPose;
         varying float vWingSide;
         varying float vWingBody;
@@ -161,12 +163,13 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         vWingPose = wingPose;
         vWingSide = wingSide;
         vWingBody = wingBody;
+        vGalleryShadow = galleryShadow;
       `)
       // Wings are flexible: the tip and the trailing hindwing lag the stroke, the forewing
       // sweeps fore and aft, and the whole wing folds about the body.
       .replace('#include <beginnormal_vertex>', `
         float wingSpan = clamp(abs(position.x) * 2.0, 0.0, 1.0);
-        float hindwing = smoothstep(0.05, -0.4, position.y);
+        float hindwing = 1.0 - smoothstep(-0.4, 0.05, position.y);
         float wingLag = clamp(wingPose.w, -45.0, 45.0)
           * (0.004 * wingSpan * wingSpan + 0.005 * hindwing * (0.4 + 0.6 * wingSpan));
         float wingBase = wingSide < 0.0 ? wingPose.x : wingPose.y;
@@ -177,8 +180,9 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         // above, the picture then foreshortens unevenly as the wings open and close, rather
         // than squashing sideways like a flat image.
         float wingRest = wingLook.w * (1.0 - wingLook.x);
-        float wingCurl = wingRest * mix(0.2, 0.08, smoothstep(0.6, 1.2, wingBase));
-        float wingDroop = wingRest * 0.2 * smoothstep(0.1, 1.0, wingBase) * hindwing;
+        float breathing = galleryShadow * smoothstep(0.12, 0.85, wingBase);
+        float wingCurl = wingRest * mix(0.2, 0.08, smoothstep(0.6, 1.2, wingBase)) + breathing * 0.095;
+        float wingDroop = wingRest * 0.2 * smoothstep(0.1, 1.0, wingBase) * hindwing + breathing * 0.075 * hindwing;
         float wingFold = min(wingBase - wingLag * (1.0 - wingLook.x) + wingCurl * wingSpan * wingSpan - wingDroop, 1.5);
         // The curled surface tilts more steeply than its angle from the body.
         float wingSlope = wingFold + atan(2.0 * wingCurl * wingSpan * wingSpan);
@@ -188,6 +192,14 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         float wingFacing = max(cos(wingSlope), 0.0);
         float wingRoot = (1.0 - wingSpan) * (1.0 - wingSpan);
         vWingShade = 1.0 - wingRest * (0.34 * (1.0 - wingFacing) + 0.2 * sin(clamp(wingFold, 0.0, 1.5)) * wingRoot);
+        // The hinge stays dark while the soft shadow reaches farther along a raised wing.
+        float lift = smoothstep(0.16, 0.78, wingBase);
+        float shadowEdge = mix(0.12, 0.68, lift) + 0.09 * hindwing;
+        float penumbra = 1.0 - smoothstep(shadowEdge - 0.17, shadowEdge + 0.2, wingSpan);
+        float hingeShade = exp(-6.0 * wingSpan);
+        float surfaceShadow = lift * (0.08 + 0.36 * penumbra + 0.13 * hingeShade);
+        float litEdge = 0.08 * lift * (1.0 - penumbra) * (1.0 - hindwing);
+        vWingShade *= 1.0 - galleryShadow * (surfaceShadow - litEdge);
         float wingSweep = wingPose.z * smoothstep(0.0, 0.7, wingSpan) * (1.0 - 0.6 * hindwing);
         float cosFold = cos(wingFold);
         float sinFold = sin(wingFold);
@@ -216,12 +228,20 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         vWingAspect = wingScale.y / max(wingScale.x, 1e-5);
         vWingPos = vec3(transformed.x, transformed.y * vWingAspect, transformed.z);
         vWingLight = normalize(transpose(wingTurn) * wingLightDir);
+        if (galleryShadow > 0.0) {
+          // Keep the wing lift centered over its tile even away from the camera center.
+          vec3 toCamera = cameraPosition - instanceMatrix[3].xyz;
+          float liftTowardCamera = (wingBasis * transformed).z;
+          vec3 anchorShift = vec3(toCamera.xy * liftTowardCamera / toCamera.z, 0.0);
+          transformed += (transpose(wingTurn) * anchorShift) / wingScale;
+        }
       `);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         varying vec4 vAtlasRect;
         varying vec4 vWingLook;
         varying float vWingShade;
+        varying float vGalleryShadow;
         varying vec4 vWingPose;
         varying float vWingSide;
         varying float vWingBody;
@@ -301,7 +321,7 @@ function createWingMaterial(atlas, { trail = false } = {}) {
           wingTexel = sampledDiffuseColor.rgb;
           diffuseColor *= sRGBTransferEOTF(sampledDiffuseColor);
           float wingShadowed = wingShadow(map);
-          wingShade *= 1.0 - WING_SHADOW * wingShadowed;
+          wingShade *= 1.0 - (WING_SHADOW + 0.20 * vGalleryShadow) * wingShadowed;
         #endif
         diffuseColor.a *= vWingLook.z;
       `)
@@ -321,7 +341,7 @@ function createWingMaterial(atlas, { trail = false } = {}) {
         totalEmissiveRadiance += diffuseColor.rgb * .42;
       `);
   };
-  material.customProgramCacheKey = () => 'butterfly-wing-flex';
+  material.customProgramCacheKey = () => 'butterfly-wing-flex-gallery-light';
   return material;
 }
 
@@ -338,7 +358,8 @@ export function createLayoutBuffers(count) {
     rects: new Float32Array(count * 4),
     colors: new Float32Array(count * 3),
     abdomen: new Float32Array(count),
-    bodySizes: new Float32Array(count)
+    bodySizes: new Float32Array(count),
+    galleryShadows: new Float32Array(count)
   };
 }
 
@@ -425,6 +446,7 @@ export function layoutButterflies(flyers, view, out, time) {
     // How far into its resting pose: the wings take on their soft resting shape and shading.
     const rest = Math.max(0, Math.min(1, flyer.restShape || 0)) * (1 - flat);
     out.looks[at + 3] = rest;
+    out.galleryShadows[slot] = flyer.galleryBreathing ? rest : 0;
     // A faint smear where the wings were half a frame ago, like a camera's motion blur.
     const travel = Math.max(Math.abs(out.poses[at] - trailLeft), Math.abs(out.poses[at + 1] - trailRight));
     out.trailLooks[at] = flat;
@@ -554,10 +576,12 @@ export default class ButterflyScene {
       instanced(buffers.poses, 4, this.wings, 'wingPose'),
       instanced(buffers.looks, 4, this.wings, 'wingLook'),
       instanced(buffers.bodySizes, 1, this.wings, 'wingBody'),
+      instanced(buffers.galleryShadows, 1, this.wings, 'galleryShadow'),
       instanced(buffers.rects, 4, this.trailWings, 'atlasRect'),
       instanced(buffers.trails, 4, this.trailWings, 'wingPose'),
       instanced(buffers.trailLooks, 4, this.trailWings, 'wingLook'),
       instanced(buffers.bodySizes, 1, this.trailWings, 'wingBody'),
+      instanced(buffers.galleryShadows, 1, this.trailWings, 'galleryShadow'),
       instanced(buffers.abdomen, 1, this.bodies, 'abdomenBend')
     ];
 

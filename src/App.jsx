@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import FlightCanvas from './FlightCanvas.jsx';
+import SettingsPage from './SettingsPage.jsx';
 import butterflyMetadata from './butterflyMetadata.json';
+import { readSettings, saveSettings } from './settings.js';
 
 const materials = {
   yw: { label: 'Yarn Waste', description: 'Made from reclaimed cotton yarn waste, these butterflies transform discarded fibres into delicate forms, giving everyday textile waste a second life.' },
@@ -30,17 +32,17 @@ const waveFacts = [
   { text: 'Transition to renewable energy: In FY25, the Company procured approximately 94 million units of renewable energy, primarily from solar and wind sources, with no significant impact on forests or wildlife and adherence to environmental safeguards at generation sites.', position: { left: '12%', top: '45%', width: '36%' } }
 ];
 
-// Centre (0–1 of the screen) and drawn picture width (px) of every gallery tile's butterfly.
-// The image is object-fit: contain, so measure the drawn picture, not its box.
+// Match the tile's position and size when it takes off.
 function measureTiles(viewport) {
   return Object.fromEntries(Array.from(viewport.querySelectorAll('.butterfly-tile')).map(tile => {
-    const image = tile.querySelector('img');
-    const box = image.getBoundingClientRect();
-    const ratio = image.naturalWidth ? image.naturalHeight / image.naturalWidth : box.height / Math.max(box.width, 1);
+    const art = tile.querySelector('.gallery-butterfly');
+    const box = art.getBoundingClientRect();
+    const image = art.firstElementChild;
+    const ratio = image.naturalWidth ? image.naturalHeight / image.naturalWidth : 1;
     return [tile.dataset.butterflyId, {
       x: (box.left + box.width / 2) / window.innerWidth,
       y: (box.top + box.height / 2) / window.innerHeight,
-      width: Math.min(box.width, box.height / ratio)
+      size: Math.min(art.offsetWidth, art.offsetHeight / ratio)
     }];
   }));
 }
@@ -48,15 +50,30 @@ function measureTiles(viewport) {
 // Every gallery tile's picture box in gallery order: centre (0–1 of the screen) and size (px).
 // All tiles are the same size, so the boxes stay put whichever butterfly goes in them.
 function measureSlots(viewport) {
-  return Array.from(viewport.querySelectorAll('.butterfly-tile img'), image => {
-    const box = image.getBoundingClientRect();
+  return Array.from(viewport.querySelectorAll('.gallery-butterfly'), art => {
+    const box = art.getBoundingClientRect();
     return {
+      id: art.parentElement.dataset.butterflyId,
       x: (box.left + box.width / 2) / window.innerWidth,
       y: (box.top + box.height / 2) / window.innerHeight,
       width: box.width,
       height: box.height
     };
   });
+}
+
+function GalleryButterfly({ item, onSelect }) {
+  let seed = 2166136261;
+  for (const char of item.id) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;
+  const activity = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+  const delay = 1200 + (activity >>> 4) % 6700;
+
+  return <button data-butterfly-id={item.id} type="button" className="butterfly-tile"
+    aria-label={`${item.name || 'Unnamed butterfly'}, ${materials[item.category].label}`} onClick={onSelect}>
+    <span className="gallery-butterfly" data-rest-delay={delay}>
+      <img src={item.image} alt="" draggable="false" />
+    </span>
+  </button>;
 }
 
 function AboutMark() {
@@ -75,8 +92,8 @@ function GalleryChevron({ flip }) {
   return <svg viewBox="0 0 107 153" aria-hidden="true" style={flip ? { transform: 'scaleX(-1)' } : undefined}><path d="M94.5 12.5 12.5 76.5l82 64" fill="none" stroke="#808080" strokeWidth="25" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 }
 
-function About({ index, onBack, onNext }) {
-  return <section id="about" className="scene about" aria-label={index < 0 ? 'About introduction' : `About slide ${index + 1} of 4`} onClick={event => { if (!event.target.closest('button')) onNext(); }}>
+function About({ index, onBack, onNext, inert }) {
+  return <section id="about" className="scene about" inert={inert} aria-label={index < 0 ? 'About introduction' : `About slide ${index + 1} of 4`} onClick={event => { if (!event.target.closest('button')) onNext(); }}>
     <div className={`about-copy${index < 0 ? ' about-copy-intro' : ''}`} key={index}>
       {index < 0 ? <h2>The Butterfly Garden</h2> : <p>{aboutSlides[index]}</p>}
     </div>
@@ -88,7 +105,7 @@ function About({ index, onBack, onNext }) {
   </section>;
 }
 
-function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
+function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout, inert }) {
   const swipeStart = useRef(null);
   const thumbnails = useRef(null);
   const [moreBelow, setMoreBelow] = useState(false);
@@ -107,7 +124,7 @@ function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
   const info = materials[item.category];
   const peers = butterflies.filter(butterfly => butterfly.category === item.category);
   const selectedIndex = peers.findIndex(butterfly => butterfly.id === item.id);
-  return <section id="detail" className="scene detail" aria-label="Butterfly detail">
+  return <section id="detail" className="scene detail" inert={inert} aria-label="Butterfly detail">
     <div className="detail-main">
       <div className="detail-feature" onTouchStart={event => { swipeStart.current = event.touches[0].clientX; }} onTouchEnd={event => {
         if (swipeStart.current === null) return;
@@ -162,11 +179,14 @@ function Detail({ item, butterflies, onBack, onMove, onSelect, onAbout }) {
 }
 
 export default function App() {
+  const [settings, setSettings] = useState(readSettings);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsSaved, setSettingsSaved] = useState(true);
   const [butterflies, setButterflies] = useState([]);
   const [error, setError] = useState('');
   const [scene, setScene] = useState('ambient');
   const [galleryItems, setGalleryItems] = useState([]);
-  const [landing, setLanding] = useState(null); // null | 'flying' | 'reveal'
+  const [landing, setLanding] = useState(null); // null | 'flying'
   const [landingSlots, setLandingSlots] = useState(null);
   const [scatterOrigins, setScatterOrigins] = useState(null);
   const [aboutIndex, setAboutIndex] = useState(-1);
@@ -176,14 +196,30 @@ export default function App() {
   const factTimer = useRef();
   const factCursor = useRef(-1);
   const galleryWave = useRef({});
+  const swipeInput = useRef({ active: false, direction: null });
   const galleryViewport = useRef(null);
+  const returnScroll = useRef(null);
   const gatheringUntil = useRef(0);
   const sceneRef = useRef(scene);
+  const settingsOpenRef = useRef(settingsOpen);
+  const settingsRef = useRef(settings);
   sceneRef.current = scene;
+  settingsOpenRef.current = settingsOpen;
+  settingsRef.current = settings;
+
+  const changeSettings = useCallback(next => {
+    setSettings(next);
+    setSettingsSaved(saveSettings(next));
+  }, []);
+
+  const closeSettings = useCallback(() => {
+    setSettingsOpen(false);
+    requestAnimationFrame(() => document.querySelector('.settings-entry')?.focus());
+  }, []);
 
   const resetIdle = useCallback(() => {
     clearTimeout(idleTimer.current);
-    if (sceneRef.current !== 'ambient') idleTimer.current = setTimeout(() => setScene('ambient'), 90000);
+    if (sceneRef.current !== 'ambient' && !settingsOpenRef.current) idleTimer.current = setTimeout(() => setScene('ambient'), settingsRef.current.idleSeconds * 1000);
   }, []);
 
   useEffect(() => {
@@ -202,7 +238,7 @@ export default function App() {
   useEffect(() => {
     resetIdle();
     return () => clearTimeout(idleTimer.current);
-  }, [scene, resetIdle]);
+  }, [scene, settingsOpen, resetIdle]);
 
   const displayed = galleryItems.length ? galleryItems : butterflies;
 
@@ -233,10 +269,11 @@ export default function App() {
     resetIdle();
   }, [butterflies, resetIdle]);
 
-  // Into the aligned gallery from a flying screen (idle tap, discovery or About): the
-  // gallery is laid out (tiles hidden), the flying butterflies land on their tiles in the
-  // flight scene, then the gallery fades in underneath them and takes over.
+  // Lay out the gallery behind the flight scene so each butterfly can settle into its tile.
   const gather = useCallback(() => {
+    if (sceneRef.current !== 'discovery') returnScroll.current = null;
+    clearTimeout(factTimer.current);
+    setFactIndex(-1);
     setLandingSlots(null);
     setLanding('flying');
     gatheringUntil.current = Infinity;
@@ -247,7 +284,7 @@ export default function App() {
   const takeOffFromGallery = useCallback(() => {
     const viewport = galleryViewport.current;
     setScatterOrigins(sceneRef.current === 'gallery' && viewport
-      ? Object.fromEntries(Object.entries(measureTiles(viewport)).map(([id, tile]) => [id, { x: tile.x, y: tile.y, size: tile.width }]))
+      ? measureTiles(viewport)
       : null);
   }, []);
 
@@ -266,15 +303,19 @@ export default function App() {
   }, [aboutIndex, gather, resetIdle]);
 
   useEffect(() => {
-    if (scene !== 'about') return;
+    if (scene !== 'about' || settingsOpen) return;
     const delay = aboutIndex < 0 ? 1500 : aboutIndex === 0 ? 12000 : 9000;
     const timer = setTimeout(advanceAbout, delay);
     return () => clearTimeout(timer);
-  }, [scene, aboutIndex, advanceAbout]);
+  }, [scene, settingsOpen, aboutIndex, advanceAbout]);
 
   useEffect(() => {
     function keydown(event) {
       resetIdle();
+      if (settingsOpen) {
+        if (event.key === 'Escape') closeSettings();
+        return;
+      }
       if (event.key === 'Escape') {
         if (scene === 'about') gather();
         else if (scene === 'detail') show('gallery');
@@ -295,7 +336,7 @@ export default function App() {
       document.removeEventListener('keydown', keydown);
       document.removeEventListener('pointerdown', resetIdle);
     };
-  }, [scene, show, gather, scrollGallery, moveDetail, advanceAbout, resetIdle]);
+  }, [scene, settingsOpen, show, gather, scrollGallery, moveDetail, advanceAbout, resetIdle, closeSettings]);
 
   const explore = useCallback(({ items }) => {
     setGalleryItems(items);
@@ -314,19 +355,21 @@ export default function App() {
     });
   }, [butterflies]);
 
-  const revealTimer = useRef();
+  const settleTile = useCallback(id => {
+    const art = galleryViewport.current?.querySelector(`[data-butterfly-id="${CSS.escape(id)}"] .gallery-butterfly`);
+    if (art) art.dataset.landed = '';
+  }, []);
+
   const landed = useCallback(() => {
-    setLanding('reveal');
-    clearTimeout(revealTimer.current);
-    revealTimer.current = setTimeout(() => {
-      setLanding(null);
-      setLandingSlots(null);
-      gatheringUntil.current = 0;
-    }, 1450); // tile fade-in (.7s) + flight-layer fade-out (.7s), see styles.css
+    returnScroll.current = null;
+    setLanding(null);
+    setLandingSlots(null);
+    gatheringUntil.current = 0;
   }, []);
 
   const wave = useCallback(() => {
     if (sceneRef.current === 'gallery' && galleryViewport.current) {
+      returnScroll.current = galleryViewport.current.scrollLeft;
       takeOffFromGallery();
       show('discovery');
     }
@@ -401,17 +444,16 @@ export default function App() {
   useLayoutEffect(() => {
     const viewport = galleryViewport.current;
     if (scene !== 'gallery' || !viewport) return;
-    viewport.scrollLeft = Math.min(viewport.clientWidth, viewport.scrollWidth - viewport.clientWidth);
+    viewport.scrollLeft = returnScroll.current ?? Math.min(viewport.clientWidth, viewport.scrollWidth - viewport.clientWidth);
   }, [scene]);
 
   useLayoutEffect(() => {
     if (scene !== 'gallery' || landing !== 'flying' || landingSlots || !galleryViewport.current) return;
-    setLandingSlots(measureSlots(galleryViewport.current));
+    setLandingSlots({ slots: measureSlots(galleryViewport.current), restore: returnScroll.current !== null });
   }, [scene, landing, landingSlots]);
 
   useEffect(() => {
     if (scene === 'gallery') return;
-    clearTimeout(revealTimer.current);
     setLanding(null);
     setLandingSlots(null);
     gatheringUntil.current = 0;
@@ -427,7 +469,7 @@ export default function App() {
   const waveTrackRef = useRef(galleryWaveTrack);
   waveTrackRef.current = galleryWaveTrack;
   useEffect(() => {
-    if (scene !== 'gallery' && scene !== 'discovery') return;
+    if (settingsOpen || (scene !== 'gallery' && scene !== 'discovery')) return;
     const pointerMove = event => {
       if (event.pointerType !== 'touch') waveTrackRef.current(event.clientX, event.clientY, event.pointerId);
     };
@@ -440,11 +482,11 @@ export default function App() {
       window.removeEventListener('pointermove', pointerMove);
       window.removeEventListener('touchmove', touchMove);
     };
-  }, [scene]);
+  }, [scene, settingsOpen]);
 
-  return <main id="installation" className="installation" data-scene={scene} data-landing={landing || undefined}>
-    <FlightCanvas butterflies={butterflies} active={scene === 'ambient' || scene === 'discovery' || scene === 'about' || Boolean(landing)} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} landingSlots={landingSlots} onArrange={arrange} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
-    {scene === 'gallery' && <section id="gallery" className={`scene gallery${landing ? ` landing-${landing}` : ''}`} aria-label="Butterfly collection" onClickCapture={event => {
+  return <main id="installation" className={`installation${settings.reducedMotion ? ' manual-reduced-motion' : ''}`} data-scene={scene} data-landing={landing || undefined} style={{ '--scene-dim': settings.brightness }}>
+    <FlightCanvas butterflies={butterflies} settings={settings} inert={settingsOpen} active={!settingsOpen && (scene === 'ambient' || scene === 'gallery' || scene === 'discovery' || scene === 'about')} gallery={scene === 'gallery' ? galleryViewport : null} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} swipeInput={swipeInput} landingSlots={landingSlots} onArrange={arrange} onSettleTile={settleTile} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
+    {scene === 'gallery' && <section id="gallery" className={`scene gallery${landing ? ` landing-${landing}` : ''}`} inert={settingsOpen} aria-label="Butterfly collection" onClickCapture={event => {
       if (performance.now() < gatheringUntil.current) {
         event.preventDefault();
         event.stopPropagation();
@@ -453,7 +495,7 @@ export default function App() {
       <div className="gallery-stage">
         <div className="gallery-viewport" ref={galleryViewport}>
           <div id="galleryGrid" className="gallery-grid">
-            {displayed.map(item => <button key={item.id} data-butterfly-id={item.id} type="button" className="butterfly-tile" aria-label={`${item.name || 'Unnamed butterfly'}, ${materials[item.category].label}`} onClick={() => openDetail(item)}><img src={item.image} alt="" /></button>)}
+            {displayed.map(item => <GalleryButterfly key={item.id} item={item} onSelect={() => openDetail(item)} />)}
           </div>
         </div>
         <button id="pagePrev" className="gallery-arrow gallery-arrow-left" type="button" aria-label="Scroll left" onClick={() => scrollGallery(-1)}><GalleryChevron /></button>
@@ -468,7 +510,7 @@ export default function App() {
         <button id="galleryAbout" className="gallery-about" type="button" aria-label="About" onClick={startAbout}><AboutMark /></button>
       </div>
     </section>}
-    {scene === 'discovery' && <section id="discovery" className="scene discovery" aria-label="Scattered butterfly discovery">
+    {scene === 'discovery' && <section id="discovery" className="scene discovery" inert={settingsOpen} aria-label="Scattered butterfly discovery">
       {factIndex >= 0 && <div key={factIndex} className="wave-fact" style={waveFacts[factIndex].position}><p>{waveFacts[factIndex].text}</p></div>}
       <div className="gallery-footer discovery-footer">
         <button id="discoveryBack" className="gallery-home" type="button" aria-label="Back to aligned butterflies" onClick={gather}><BackIcon /></button>
@@ -478,7 +520,12 @@ export default function App() {
         <button id="discoveryAbout" className="gallery-about" type="button" aria-label="About" onClick={startAbout}><AboutMark /></button>
       </div>
     </section>}
-    {scene === 'about' && <About index={aboutIndex} onBack={gather} onNext={advanceAbout} />}
-    {scene === 'detail' && <Detail item={selected} butterflies={butterflies} onBack={() => show('gallery')} onMove={moveDetail} onSelect={setSelected} onAbout={startAbout} />}
+    {scene === 'about' && <About index={aboutIndex} onBack={gather} onNext={advanceAbout} inert={settingsOpen} />}
+    {scene === 'detail' && <Detail item={selected} butterflies={butterflies} onBack={() => show('gallery')} onMove={moveDetail} onSelect={setSelected} onAbout={startAbout} inert={settingsOpen} />}
+    {!settingsOpen && <button className="settings-entry" type="button" onClick={() => setSettingsOpen(true)} aria-label="Open installation settings">
+      <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.1" /><path d="M10 1.8v2.1M10 16.1v2.1M1.8 10h2.1M16.1 10h2.1M4.2 4.2l1.5 1.5M14.3 14.3l1.5 1.5M15.8 4.2l-1.5 1.5M5.7 14.3l-1.5 1.5" /></svg>
+      <span>Settings</span>
+    </button>}
+    {settingsOpen && <SettingsPage settings={settings} saved={settingsSaved} onChange={changeSettings} onClose={closeSettings} />}
   </main>;
 }

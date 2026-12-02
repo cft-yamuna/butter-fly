@@ -40,6 +40,22 @@ test('a landing flyer continues smoothly from its current flight', () => {
   assert.ok(first.x > start.x && first.y < start.y, 'keeps flying the way it was heading');
 });
 
+test('landing keeps the direction of a gust and clears the remaining wind', () => {
+  const flyer = flyingButterfly(seededRandom(1));
+  flyer.windX = -700;
+  flyer.windY = 120;
+  flyer.windDriftX = -160;
+  flyer.windDriftY = 40;
+  startLanding([flyer], { 'YW-01': { x: .7, y: .3, width: 110 } }, { ...frame, time: 0 });
+  assert.ok(flyer.landing.from.vx < 0, 'the initial landing motion continues left with the gust');
+  assert.ok(flyer.landing.from.vy > 0, 'the initial landing motion continues down with the gust');
+  assert.ok(flyer.landing.from.vx * frame.width > -230, 'landing continues the resisted drift, not the full wind speed');
+  assert.equal(flyer.windX, 0);
+  assert.equal(flyer.windY, 0);
+  assert.equal(flyer.windDriftX, 0);
+  assert.equal(flyer.windDriftY, 0);
+});
+
 test('it hovers above the tile, then rests flat, upright and tile-sized exactly on it', () => {
   const flyer = flyingButterfly(seededRandom(2));
   const target = { x: .55, y: .45, width: 110 };
@@ -80,7 +96,7 @@ test('after a wave, butterflies lift off their tiles from the resting pose witho
     const frameAt = time => ({ ...frame, time, seconds: time / 1000, elapsed: step / 1000, layered: true, reducedMotion: false, random });
     const poses = [];
     for (let time = step; time <= TAKEOFF_MS + step * 2; time += step) {
-      beforeTakeoffStep(flyer);
+      beforeTakeoffStep(flyer, time);
       advanceFlyer(flyer, [flyer], frameAt(time));
       afterTakeoffStep(flyer, time);
       poses.push({ angle: flyer.angle + Math.PI / 2 + flyer.tilt, fold: flyer.leftFold, bank: flyer.renderedBank });
@@ -93,6 +109,30 @@ test('after a wave, butterflies lift off their tiles from the resting pose witho
     }
     assert.equal(flyer.takeoff, null);
     assert.ok(poses.some(pose => pose.fold > .6), 'wings are beating by the end');
+  }
+});
+
+test('a butterfly keeps its folded gallery pose until the sweep reaches it', () => {
+  const flyer = flyingButterfly(seededRandom(9));
+  Object.assign(flyer, { swipeAt: 400, angle: 0, renderedPitch: 36, renderedDepth: 44 });
+  startTakeoff([flyer], 100, { [flyer.id]: { folds: [.6, .3], pitch: 14 } });
+  beforeTakeoffStep(flyer, 350);
+  advanceFlyer(flyer, [flyer], { ...frame, time: 350 });
+  afterTakeoffStep(flyer, 350);
+
+  assert.ok(Math.abs(flyer.angle + Math.PI / 2 + flyer.tilt) < 1e-9, 'upright in its tile');
+  assert.deepEqual([flyer.leftFold, flyer.rightFold], [.6, .3]);
+  assert.deepEqual([flyer.renderedPitch, flyer.renderedDepth, flyer.bodyScale], [14, 0, 0]);
+});
+
+test('a butterfly faces along its swipe within the first part of takeoff', () => {
+  for (const direction of [0, Math.PI]) {
+    const flyer = flyingButterfly(seededRandom(9));
+    Object.assign(flyer, { swipeAt: 400, angle: direction });
+    startTakeoff([flyer], 100);
+    beforeTakeoffStep(flyer, 505);
+    afterTakeoffStep(flyer, 505);
+    assert.ok(Math.abs(Math.atan2(Math.sin(flyer.angle - direction), Math.cos(flyer.angle - direction))) < .1);
   }
 });
 
