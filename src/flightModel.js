@@ -70,6 +70,8 @@
 //   startle — at a touch, a neighbour brushing past, or for no visible reason — and burst
 //   away with quick beats, climbing towards the viewer.
 
+import { WAVE_WINDOW_MS } from './waveGesture.js';
+
 const TAU = Math.PI * 2;
 export const DOWNSTROKE = .5; // measured strokes are close to a cosine: down ≈ up
 export const FOLD_TOP = 1.4; // +80°: wings almost touching over the back
@@ -1056,19 +1058,21 @@ export function repelFromPointer(flyers, point, frame, force = 120) {
   }
 }
 
-export function applyWind(flyers, from, to, frame) {
-  const duration = (to.time - from.time) / 1000;
-  if (duration <= 0 || duration > .3) return;
+export function applyWind(flyers, from, to, frame, { wave = false } = {}) {
+  const duration = to.time - from.time;
+  if (duration <= 0 || duration > (wave ? WAVE_WINDOW_MS : 300)) return;
   const dx = to.x - from.x;
   const dy = to.y - from.y;
   const length = Math.hypot(dx, dy);
   if (length < 2) return;
-  const speed = length / duration;
-  const force = clamp((speed - 80) * .4, 0, 1500) * (frame.gustStrength ?? 1);
+  const speed = length * 1000 / duration;
+  const shortSide = Math.min(frame.width, frame.height);
+  const force = (wave ? clamp(speed * .9, shortSide * 1.8, shortSide * 3)
+    : clamp((speed - 80) * .4, 0, 1500)) * (frame.gustStrength ?? 1);
   if (!force) return;
   const ux = dx / length;
   const uy = dy / length;
-  const radius = clamp((140 + speed * .03) * frame.visualScale, 110, 330);
+  const radius = wave ? shortSide * .9 : clamp((140 + speed * .03) * frame.visualScale, 110, 330);
   for (const flyer of flyers) {
     if (flyer.hidden || flyer.dragging || flyer.landing || flyer.swipeAt || flyer.offstageUntil > frame.time) continue;
     if (flyer.x < 0 || flyer.x > 1 || flyer.y < 0 || flyer.y > 1) continue;
@@ -1109,6 +1113,8 @@ export function startleAt(flyers, point, frame) {
   chosen.ix = Math.cos(away) * .04;
   chosen.iy = Math.sin(away) * .04;
   chosen.exciteUntil = Math.max(chosen.exciteUntil || 0, frame.time + 1200);
+  const roost = chosen.perch.roost;
+  if (roost) roost.group.cueAt = Math.min(roost.group.cueAt, frame.time);
   return chosen;
 }
 
@@ -1303,6 +1309,8 @@ const SHALLOW_TIME = [1.4, 2]; // s
 const DEEP_TIME = [2.6, 3.4]; // s
 const DEEP_CHANCE = { basker: .55, closer: .25 };
 const REST_LAG = 100; // ms (50–150): the right wing trails the left a little
+const ROOST_SITES = [{ x: .27, y: .37 }, { x: .72, y: .52 }, { x: .47, y: .70 }];
+const ROOST_FLASH = 320; // ms from the start of a wing flash to lift-off
 
 const smoothstep = (start, end, value) => {
   const t = clamp((value - start) / (end - start), 0, 1);
@@ -1337,6 +1345,56 @@ function onPerchSpot(flyer, flyers, frame, x, y) {
   return true;
 }
 
+export function advanceRoosts(flyers, frame, state) {
+  if (!frame.roosting || frame.reducedMotion) {
+    state.nextAt = 0;
+    state.site = 0;
+    return;
+  }
+  if (frame.time < state.nextAt) return;
+  const random = frame.random || Math.random;
+  const { width, height, visualScale } = frame;
+  const site = ROOST_SITES[state.site];
+  const nearby = flyers.filter(flyer => !flyer.hidden && !flyer.perch && !flyer.unperch && !flyer.chase
+    && !flyer.landing && !flyer.takeoff && !flyer.swipeAt && !flyer.dragging && !flyer.entering
+    && frame.time >= (flyer.offstageUntil || 0) && frame.time >= (flyer.exciteUntil || 0)
+    && flyer.x > .03 && flyer.x < .97 && flyer.y > .05 && flyer.y < .95);
+  const distance = ({ x, y }) => Math.hypot((x - site.x) * width, (y - site.y) * height);
+  nearby.sort((a, b) => distance(a) - distance(b));
+  const count = Math.min(22, Math.max(6, Math.round(flyers.length * .18)), nearby.length);
+  if (count < 3) {
+    state.nextAt = frame.time + 500;
+    return;
+  }
+
+  const group = { cueAt: frame.time + range(random, 6200, 7500) };
+  const spread = Math.min(width, height) * (.055 + Math.sqrt(count) * .014);
+  // Space the overlapping perches across a loose oval, with a small variation in each position.
+  const slots = Array.from({ length: count }, (_, index) => {
+    const angle = index * Math.PI * (3 - Math.sqrt(5)) + range(random, -.2, .2);
+    const radius = Math.sqrt((index + .5) / count) * spread;
+    return { dx: Math.cos(angle) * radius, dy: Math.sin(angle) * radius };
+  });
+  // Match left to right so approaches cross less and the takeoff ripples across the roost.
+  slots.sort((a, b) => a.dx - b.dx);
+  nearby.slice(0, count).sort((a, b) => a.x - b.x).forEach((flyer, index) => {
+    const { dx, dy } = slots[index];
+    const to = { x: site.x + (dx + dy * .22) / width, y: site.y + dy * .77 / height };
+    const from = perchApproach(flyer, frame);
+    const travel = Math.hypot((to.x - from.x) * width, (to.y - from.y) * height);
+    const duration = clamp(travel / (visualScale * flyer.cruiseSpeed * 1.7), 1.5, 3.1) + range(random, 0, .45);
+    beginPerch(flyer, frame, random, duration, from, to);
+    flyer.perch.roost = {
+      group,
+      delay: index / (count - 1) * 640,
+      pose: -Math.PI / 2 + range(random, -.55, .55),
+      way: Math.atan2(-spread * .55, dx) + range(random, -.36, .36)
+    };
+  });
+  state.nextAt = frame.time + range(random, 4500, 5700);
+  state.site = (state.site + 1) % ROOST_SITES.length;
+}
+
 // Flying calmly in the pond, now and then it comes down to rest a little way ahead:
 // slowing, the beat easing, braking with a last few flaps, then settling.
 function seekPerch(flyer, flyers, frame, elapsed, random, excited, chase) {
@@ -1346,9 +1404,8 @@ function seekPerch(flyer, flyers, frame, elapsed, random, excited, chase) {
   if (flyer.restIn > 0 || excited || chase || flyer.takeoff || flyer.entering || flyer.burst || flyer.brushing > .2
     || !inPond(flyer) || (flyer.offstageUntil || 0) > frame.time) return;
   const duration = range(random, 1.6, 2.6);
-  const parallax = flyer.layerScale || 1;
-  const vx = (flyer.vx || 0) * frame.visualScale * parallax / frame.width + (flyer.ix || 0);
-  const vy = (flyer.vy || 0) * frame.visualScale * parallax / frame.height + (flyer.iy || 0);
+  const from = perchApproach(flyer, frame);
+  const { vx, vy } = from;
   // A little short of where it would coast to, a touch to one side: it comes to a stop
   // without doubling back.
   const side = gaussian(random) * .12;
@@ -1358,6 +1415,20 @@ function seekPerch(flyer, flyers, frame, elapsed, random, excited, chase) {
     flyer.restIn = range(random, 1, 3);
     return;
   }
+  beginPerch(flyer, frame, random, duration, from, { x, y });
+}
+
+function perchApproach(flyer, frame) {
+  const scale = frame.visualScale * (flyer.layerScale || 1);
+  return {
+    x: flyer.x,
+    y: flyer.y,
+    vx: (flyer.vx || 0) * scale / frame.width + (flyer.ix || 0),
+    vy: (flyer.vy || 0) * scale / frame.height + (flyer.iy || 0)
+  };
+}
+
+function beginPerch(flyer, frame, random, duration, from, to) {
   endPass(flyer, random, frame.time || 0);
   if (flyer.passedBy?.pass?.other === flyer) endPass(flyer.passedBy, random, frame.time || 0);
   flyer.passedBy = null;
@@ -1365,8 +1436,8 @@ function seekPerch(flyer, flyers, frame, elapsed, random, excited, chase) {
     phase: 'settling',
     start: frame.time,
     duration,
-    from: { x: flyer.x, y: flyer.y, vx, vy },
-    to: { x, y },
+    from,
+    to,
     layer: flyer.layerOffset || 0,
     layerVelocity: flyer.layerVelocity || 0,
     drop: range(random, .03, .08),
@@ -1396,8 +1467,8 @@ function disturbance(flyer, flyers, frame, elapsed, random) {
       return Math.atan2(y - (zone.top + zone.bottom) / 2, x - (zone.left + zone.right) / 2);
     }
   }
-  // Neighbours only bother it once it has properly settled.
-  if (!resting(flyer) || frame.time - flyer.perch.restStart < 1500) return null;
+  // Passing butterflies can startle an individual perch once it has settled.
+  if (!resting(flyer) || flyer.perch.roost || frame.time - flyer.perch.restStart < 1500) return null;
   for (const other of flyers) {
     if (other === flyer || other.perch || other.hidden || (other.offstageUntil || 0) > frame.time || !sameDepth(flyer, other)) continue;
     const dx = x - other.x * frame.width;
@@ -1437,6 +1508,9 @@ function settle(flyer, frame, elapsed, random) {
     const bodyTurn = angleDelta(flyer.angle, Math.atan2(dy, dx)) * (1 - Math.exp(-4 * elapsed));
     flyer.angle += clamp(bodyTurn, -elapsed, elapsed);
   }
+  if (perch.roost) {
+    flyer.angle += angleDelta(flyer.angle, perch.roost.pose) * smoothstep(.45, 1, u) * (1 - Math.exp(-5 * elapsed));
+  }
   flyer.heading = flyer.angle;
   flyer.turnVelocity = 0;
   const turnVelocity = angleDelta(previousAngle, flyer.angle) / Math.max(elapsed, .001);
@@ -1452,12 +1526,17 @@ function settle(flyer, frame, elapsed, random) {
 
 function touchDown(flyer, frame, random) {
   const perch = flyer.perch;
-  const startle = random() < STARTLE_SHARE;
-  const rest = range(random, ...restTraits(flyer).rest) * (startle ? range(random, .35, 1) : 1);
   perch.phase = 'rest';
   perch.restStart = frame.time;
-  perch.until = frame.time + rest * 1000;
-  perch.startle = startle;
+  if (perch.roost) {
+    perch.closed = range(random, 1.25, 1.36);
+  } else {
+    perch.startle = random() < STARTLE_SHARE;
+    const rest = range(random, ...restTraits(flyer).rest) * (perch.startle ? range(random, .35, 1) : 1);
+    perch.until = frame.time + rest * 1000;
+    perch.closed = (flyer.restClosed ?? 1.15) * range(random, .96, 1.04);
+  }
+  perch.breath = nextBreath(flyer, perch, frame.time, random);
   perch.touch = {
     left: flyer.leftFold,
     right: flyer.rightFold,
@@ -1467,8 +1546,6 @@ function touchDown(flyer, frame, random) {
     bank: (flyer.renderedBank || 0) - (flyer.viewAngle || 0),
     depth: flyer.renderedDepth ?? flyer.depth ?? 0
   };
-  perch.closed = (flyer.restClosed ?? 1.15) * range(random, .96, 1.04);
-  perch.breath = nextBreath(flyer, perch, frame.time, random);
   flyer.vx = 0;
   flyer.vy = 0;
   flyer.airspeed = 0;
@@ -1485,6 +1562,7 @@ function nextBreath(flyer, perch, start, random) {
     const open = deep ? range(random, .12, .25) : range(random, .31, .46);
     return { start, length: range(random, 2250, 3150), depth: perch.closed - open };
   }
+  if (perch.roost) return { start, length: range(random, 1750, 2600), depth: range(random, .24, .4) };
   const deep = random() < DEEP_CHANCE[flyer.bask ? 'basker' : 'closer'];
   const depth = deep ? Math.max(.4, perch.closed - (flyer.restOpen ?? .55) * range(random, .9, 1.1)) : range(random, ...SHALLOW_BREATH);
   return { start, length: range(random, ...(deep ? DEEP_TIME : SHALLOW_TIME)) * 1000, depth };
@@ -1512,17 +1590,29 @@ function breathAt(perch, time) {
   return perch.closed - breath.depth * (.5 - .5 * Math.cos(TAU * t));
 }
 
+function flashFold(perch, time, fold) {
+  const { group, delay } = perch.roost;
+  const age = time - group.cueAt - delay;
+  const flash = smoothstep(0, 130, age) * (1 - smoothstep(175, ROOST_FLASH, age));
+  return fold + (.27 - fold) * flash;
+}
+
 function rest(flyer, frame, elapsed, random, perch = flyer.perch) {
   const { touch } = perch;
   const settled = smoothstep(0, SETTLE, (frame.time - perch.restStart) / 1000);
   const mix = (from, to) => from + (to - from) * settled;
   const seconds = frame.seconds || frame.time / 1000;
-  const fold = breathe(flyer, perch, frame.time, random);
-  const open = clamp(((flyer.restClosed ?? 1.15) - fold) / Math.max(.1, (flyer.restClosed ?? 1.15) - (flyer.restOpen ?? .55)), 0, 1);
-  // The two wings are not a perfect mirror: the right one follows a beat behind.
+  let fold = breathe(flyer, perch, frame.time, random);
+  // The right wing follows slightly behind the left.
   const lag = REST_LAG * (1 + .5 * Math.sin((flyer.phase || 0) * 3));
+  let rightFold = breathAt(perch, frame.time - lag);
+  if (perch.roost) {
+    fold = flashFold(perch, frame.time, fold);
+    rightFold = flashFold(perch, frame.time - 26, rightFold);
+  }
+  const open = clamp(((flyer.restClosed ?? 1.15) - fold) / Math.max(.1, (flyer.restClosed ?? 1.15) - (flyer.restOpen ?? .55)), 0, 1);
   const left = mix(touch.left, fold);
-  const right = mix(touch.right, breathAt(perch, frame.time - lag) + Math.sin(seconds * .7 + (flyer.phase || 0) * 2) * .012);
+  const right = mix(touch.right, rightFold + Math.sin(seconds * .7 + (flyer.phase || 0) * 2) * .012);
   flyer.restShape = settled;
   flyer.foldVelocity = elapsed > 0 && Number.isFinite(flyer.leftFold) ? (left - flyer.leftFold) / elapsed : 0;
   flyer.leftFold = left;
@@ -1557,7 +1647,7 @@ export function advanceGalleryRest(flyer, frame, perch) {
     perch.breath = nextBreath(flyer, perch, frame.time, random);
   } else {
     const pace = .44 + .07 * (.5 + .5 * Math.sin(flyer.phase || 0));
-    perch.motionAge += frame.elapsed * 1000 * pace;
+    perch.motionAge += frame.elapsed * 1000 * pace * (frame.breathingSpeed ?? 1);
   }
   // Use the same breath shape at a slower tempo, including the initial fold.
   const time = perch.restStart + perch.motionAge;
@@ -1627,7 +1717,8 @@ function takeOff(flyer, frame, random, startle, way = NaN) {
 // coming in to settle).
 function perchStep(flyer, flyers, frame, elapsed, random) {
   const perch = flyer.perch;
-  if (!frame.resting || !frame.layered) {
+  const roost = perch.roost;
+  if (!frame.resting || !frame.layered || (roost && !frame.roosting)) {
     if (perch.phase === 'rest') takeOff(flyer, frame, random, false);
     else flyer.perch = null;
     return false;
@@ -1641,11 +1732,15 @@ function perchStep(flyer, flyers, frame, elapsed, random) {
     }
     return false;
   }
+  if (roost && frame.time >= roost.group.cueAt + roost.delay + ROOST_FLASH) {
+    takeOff(flyer, frame, random, true, roost.way);
+    return false;
+  }
   if (perch.phase === 'settling') {
     settle(flyer, frame, elapsed, random);
     return true;
   }
-  if (frame.time >= perch.until) {
+  if (!roost && frame.time >= perch.until) {
     takeOff(flyer, frame, random, perch.startle, perch.startle ? (flyer.angle || 0) + range(random, -1.2, 1.2) : NaN);
     return false;
   }

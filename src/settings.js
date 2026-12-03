@@ -1,10 +1,14 @@
 const STORAGE_KEY = 'butterfly-garden-settings';
 
 export const DEFAULT_SETTINGS = Object.freeze({
+  ambientMotion: 'free-flight',
   handMode: 'wind',
   flightSpeed: 1,
   wingBeat: 1,
   gustStrength: 1,
+  waveSweeps: 2,
+  alignedBreathing: 'all',
+  breathingSpeed: 1,
   brightness: .9,
   reducedMotion: false,
   idleSeconds: 90
@@ -14,6 +18,7 @@ const ranges = {
   flightSpeed: [.5, 1.5],
   wingBeat: [.5, 1.5],
   gustStrength: [.5, 1.5],
+  breathingSpeed: [.5, 1.5],
   brightness: [.6, 1.2],
   idleSeconds: [30, 300]
 };
@@ -24,7 +29,10 @@ function validSettings(value) {
   for (const [key, [min, max]] of Object.entries(ranges)) {
     if (typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key] >= min && value[key] <= max) result[key] = value[key];
   }
+  if (value.ambientMotion === 'monarch-clusters') result.ambientMotion = value.ambientMotion;
   if (value.handMode === 'wind' || value.handMode === 'repel') result.handMode = value.handMode;
+  if (value.waveSweeps === 2 || value.waveSweeps === 3) result.waveSweeps = value.waveSweeps;
+  if (['all', 'some', 'none'].includes(value.alignedBreathing)) result.alignedBreathing = value.alignedBreathing;
   if (typeof value.reducedMotion === 'boolean') result.reducedMotion = value.reducedMotion;
   return result;
 }

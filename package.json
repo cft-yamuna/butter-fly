@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "test": "node --test src/flightModel.test.js src/flightLanding.test.js src/butterflyScene.test.js src/settings.test.js",
+    "test": "node --test src/flightModel.test.js src/flightLanding.test.js src/butterflyScene.test.js src/settings.test.js src/waveGesture.test.js",
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1"
   },

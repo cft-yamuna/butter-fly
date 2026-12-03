@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { DEFAULT_SETTINGS } from './settings.js';
 
-function RangeControl({ id, label, description, value, min, max, step, display, onChange }) {
+function RangeControl({ id, label, description, value, min, max, step, display, disabled, onChange }) {
   const progress = `${(value - min) / (max - min) * 100}%`;
   return <div className="settings-control">
     <div className="settings-control-heading">
@@ -9,7 +9,7 @@ function RangeControl({ id, label, description, value, min, max, step, display, 
       <output htmlFor={id}>{display}</output>
     </div>
     <p id={`${id}-description`}>{description}</p>
-    <input id={id} type="range" min={min} max={max} step={step} value={value}
+    <input id={id} type="range" min={min} max={max} step={step} value={value} disabled={disabled}
       style={{ '--range-progress': progress }} aria-describedby={`${id}-description`}
       onChange={event => onChange(Number(event.target.value))} />
     <div className="settings-range-ends"><span>{min === 30 ? '30 sec' : 'Less'}</span><span>{max === 300 ? '5 min' : 'More'}</span></div>
@@ -49,6 +49,20 @@ export default function SettingsPage({ settings, saved, onChange, onClose }) {
           <section className="settings-group" aria-labelledby="motion-heading">
             <div className="settings-group-title"><span>01</span><div><h2 id="motion-heading">Movement & interaction</h2><p>Set the pace and response of the living scene.</p></div></div>
             <div className="settings-controls-grid">
+              <fieldset className="settings-mode-control" aria-describedby="ambient-motion-description">
+                <legend>Ambient motion</legend>
+                <p id="ambient-motion-description">Choose how butterflies move in the garden before you explore.</p>
+                <div className="settings-mode-options">
+                  <label className={settings.ambientMotion === 'free-flight' ? 'selected' : ''}>
+                    <input type="radio" name="ambient-motion" value="free-flight" checked={settings.ambientMotion === 'free-flight'} onChange={() => change('ambientMotion', 'free-flight')} />
+                    <strong>Free flight</strong><span>Drift, glide, and rest independently.</span>
+                  </label>
+                  <label className={settings.ambientMotion === 'monarch-clusters' ? 'selected' : ''}>
+                    <input type="radio" name="ambient-motion" value="monarch-clusters" checked={settings.ambientMotion === 'monarch-clusters'} onChange={() => change('ambientMotion', 'monarch-clusters')} />
+                    <strong>Monarch clusters</strong><span>Rest with gently moving wings, then take off in a ripple.</span>
+                  </label>
+                </div>
+              </fieldset>
               <RangeControl id="flight-speed" label="Flight speed" description="How quickly butterflies travel across the screen." value={settings.flightSpeed} min={.5} max={1.5} step={.1} display={`${settings.flightSpeed.toFixed(1)}×`} onChange={value => change('flightSpeed', value)} />
               <RangeControl id="wing-beat" label="Wing beat" description="The tempo of their wing animation." value={settings.wingBeat} min={.5} max={1.5} step={.1} display={`${settings.wingBeat.toFixed(1)}×`} onChange={value => change('wingBeat', value)} />
               <fieldset className="settings-mode-control" aria-describedby="hand-response-description">
@@ -70,6 +84,30 @@ export default function SettingsPage({ settings, saved, onChange, onClose }) {
                 <div className="settings-control-heading"><label htmlFor="reduce-motion">Reduce motion</label><input id="reduce-motion" type="checkbox" checked={settings.reducedMotion} onChange={event => change('reducedMotion', event.target.checked)} /></div>
                 <p>Hold the butterflies still and minimize transitions. The device’s reduced motion preference is also respected.</p>
               </div>
+              <fieldset className="settings-mode-control" aria-describedby="wave-sweeps-description">
+                <legend>Wave to Play trigger</legend>
+                <p id="wave-sweeps-description">Choose how many wide, alternating sweeps start discovery. Sweep across at least 60% of the screen. One wide sweep reveals each next fact.</p>
+                <div className="settings-mode-options">
+                  {[2, 3].map(count => <label key={count} className={settings.waveSweeps === count ? 'selected' : ''}>
+                    <input type="radio" name="wave-sweeps" value={count} checked={settings.waveSweeps === count} onChange={() => change('waveSweeps', count)} />
+                    <strong>{count} sweeps</strong><span>{count === 2 ? 'There and back.' : 'There, back, and there again.'}</span>
+                  </label>)}
+                </div>
+              </fieldset>
+              <fieldset className="settings-mode-control" aria-describedby="aligned-breathing-description">
+                <legend>Aligned breathing</legend>
+                <p id="aligned-breathing-description">Choose which butterflies gently move their wings when aligned. Some animates about half.</p>
+                <div className="settings-mode-options settings-breathing-options">
+                  {['All', 'Some', 'None'].map(label => {
+                    const mode = label.toLowerCase();
+                    return <label key={mode} className={settings.alignedBreathing === mode ? 'selected' : ''}>
+                      <input type="radio" name="aligned-breathing" value={mode} checked={settings.alignedBreathing === mode} onChange={() => change('alignedBreathing', mode)} />
+                      <strong>{label}</strong>
+                    </label>;
+                  })}
+                </div>
+              </fieldset>
+              <RangeControl id="breathing-speed" label="Breathing speed" description="How quickly aligned butterflies open and close their wings." value={settings.breathingSpeed} min={.5} max={1.5} step={.1} display={`${settings.breathingSpeed.toFixed(1)}×`} disabled={settings.alignedBreathing === 'none'} onChange={value => change('breathingSpeed', value)} />
             </div>
           </section>
           <section className="settings-group" aria-labelledby="display-heading">

@@ -197,6 +197,7 @@ h1, h2, p { margin: 0; }
 .settings-control-heading output { color: #956444; font: 22px Georgia, serif; white-space: nowrap; }
 .settings-control > p { min-height: 34px; margin: 7px 0 15px; color: #6b7569; font-size: 12px; line-height: 1.45; }
 .settings-control input[type="range"] { display: block; width: 100%; height: 20px; margin: 0; appearance: none; background: transparent; cursor: pointer; }
+.settings-control input[type="range"]:disabled { opacity: .45; cursor: default; }
 .settings-control input[type="range"]::-webkit-slider-runnable-track { height: 3px; background: linear-gradient(to right, #9b6848 var(--range-progress), #bbc3b7 var(--range-progress)); }
 .settings-control input[type="range"]::-moz-range-track { height: 3px; background: #bbc3b7; }
 .settings-control input[type="range"]::-moz-range-progress { height: 3px; background: #9b6848; }
@@ -212,6 +213,9 @@ h1, h2, p { margin: 0; }
 .settings-mode-options input { grid-row: span 2; width: 17px; height: 17px; margin: 0; accent-color: #9b6848; }
 .settings-mode-options strong { font-size: 13px; }
 .settings-mode-options span { color: #6b7569; font-size: 11px; line-height: 1.35; }
+.settings-mode-options.settings-breathing-options { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.settings-breathing-options label { min-height: 44px; column-gap: 6px; padding: 8px; }
+.settings-breathing-options input { grid-row: auto; }
 .settings-toggle-control input[type="checkbox"] { position: relative; width: 42px; height: 24px; margin: 0; appearance: none; border: 1px solid #aeb8a9; border-radius: 20px; background: #c8d0c4; cursor: pointer; transition: background .2s; }
 .settings-toggle-control input[type="checkbox"]::before { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: transform .2s; }
 .settings-toggle-control input[type="checkbox"]:checked { background: #9b6848; border-color: #9b6848; }

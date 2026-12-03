@@ -3,6 +3,7 @@ import FlightCanvas from './FlightCanvas.jsx';
 import SettingsPage from './SettingsPage.jsx';
 import butterflyMetadata from './butterflyMetadata.json';
 import { readSettings, saveSettings } from './settings.js';
+import { trackWave } from './waveGesture.js';
 
 const materials = {
   yw: { label: 'Yarn Waste', description: 'Made from reclaimed cotton yarn waste, these butterflies transform discarded fibres into delicate forms, giving everyday textile waste a second life.' },
@@ -70,7 +71,7 @@ function GalleryButterfly({ item, onSelect }) {
 
   return <button data-butterfly-id={item.id} type="button" className="butterfly-tile"
     aria-label={`${item.name || 'Unnamed butterfly'}, ${materials[item.category].label}`} onClick={onSelect}>
-    <span className="gallery-butterfly" data-rest-delay={delay}>
+    <span className="gallery-butterfly" data-rest-delay={delay} data-breathes-in-some-mode={activity < 0x80000000 ? '' : undefined}>
       <img src={item.image} alt="" draggable="false" />
     </span>
   </button>;
@@ -192,11 +193,11 @@ export default function App() {
   const [aboutIndex, setAboutIndex] = useState(-1);
   const [selected, setSelected] = useState(null);
   const [factIndex, setFactIndex] = useState(-1);
+  const [waveStroke, setWaveStroke] = useState(null);
   const idleTimer = useRef();
   const factTimer = useRef();
   const factCursor = useRef(-1);
   const galleryWave = useRef({});
-  const swipeInput = useRef({ active: false, direction: null });
   const galleryViewport = useRef(null);
   const returnScroll = useRef(null);
   const gatheringUntil = useRef(0);
@@ -272,6 +273,7 @@ export default function App() {
   // Lay out the gallery behind the flight scene so each butterfly can settle into its tile.
   const gather = useCallback(() => {
     if (sceneRef.current !== 'discovery') returnScroll.current = null;
+    galleryWave.current = {};
     clearTimeout(factTimer.current);
     setFactIndex(-1);
     setLandingSlots(null);
@@ -367,62 +369,25 @@ export default function App() {
     gatheringUntil.current = 0;
   }, []);
 
-  const wave = useCallback(() => {
+  const wave = useCallback(stroke => {
     if (sceneRef.current === 'gallery' && galleryViewport.current) {
       returnScroll.current = galleryViewport.current.scrollLeft;
       takeOffFromGallery();
       show('discovery');
     }
+    setWaveStroke(stroke);
     factCursor.current = (factCursor.current + 1) % waveFacts.length;
     setFactIndex(factCursor.current);
     resetIdle();
   }, [resetIdle, show, takeOffFromGallery]);
 
-  // A wave is plain hand/pointer movement — no press or touch-down required.
-  // It must go there and back: a big sweep in any direction (left/right, up/down,
-  // diagonal) followed by a big sweep roughly opposite to it, all within WAVE_WINDOW_MS.
-  // Each sweep must cover WAVE_MIN_STROKE of the screen's shorter side.
-  const WAVE_WINDOW_MS = 1600;
-  const WAVE_MIN_STROKE = .3;
-  const WAVE_REVERSAL_COS = -.6; // second sweep within ~53° of exactly opposite
-
-  function isBackAndForth(samples, minStroke) {
-    const current = samples[samples.length - 1];
-    for (let turn = 1; turn < samples.length - 1; turn++) {
-      const pivot = samples[turn];
-      const backX = current.x - pivot.x;
-      const backY = current.y - pivot.y;
-      const back = Math.hypot(backX, backY);
-      if (back < minStroke) continue;
-      for (let start = 0; start < turn; start++) {
-        const outX = pivot.x - samples[start].x;
-        const outY = pivot.y - samples[start].y;
-        const out = Math.hypot(outX, outY);
-        if (out < minStroke) continue;
-        if ((outX * backX + outY * backY) / (out * back) < WAVE_REVERSAL_COS) return true;
-      }
-    }
-    return false;
-  }
-
-  function galleryWaveTrack(x, y, id) {
-    const now = performance.now();
-    if (now < gatheringUntil.current) return;
-    const trace = galleryWave.current;
-    if (trace.id !== id || !trace.samples) {
-      galleryWave.current = { lastWave: trace.lastWave, id, samples: [{ time: now, x, y }] };
-      return;
-    }
-    const last = trace.samples[trace.samples.length - 1];
-    if (Math.hypot(x - last.x, y - last.y) < 8) return;
-    trace.samples = trace.samples.filter(sample => now - sample.time < WAVE_WINDOW_MS);
-    trace.samples.push({ time: now, x, y });
-    const minStroke = Math.min(window.innerWidth, window.innerHeight) * WAVE_MIN_STROKE;
-    if (now - (trace.lastWave || 0) > 1400 && isBackAndForth(trace.samples, minStroke)) {
-      trace.lastWave = now;
-      trace.samples = [{ time: now, x, y }];
-      wave();
-    }
+  // A wave uses hand or pointer movement across a large part of the viewport.
+  function galleryWaveTrack(x, y, id, time) {
+    if (time < gatheringUntil.current) return;
+    const viewport = { width: window.innerWidth, height: window.innerHeight };
+    const count = sceneRef.current === 'gallery' ? settingsRef.current.waveSweeps : 1;
+    const stroke = trackWave(galleryWave.current, { x, y, id, time }, viewport, count);
+    if (stroke) wave(stroke);
   }
 
   useEffect(() => {
@@ -468,24 +433,37 @@ export default function App() {
   // flying butterflies after a wave, where the overlay lets input through to them.
   const waveTrackRef = useRef(galleryWaveTrack);
   waveTrackRef.current = galleryWaveTrack;
+  const waveEnabled = !settingsOpen && (scene === 'gallery' || scene === 'discovery');
   useEffect(() => {
-    if (settingsOpen || (scene !== 'gallery' && scene !== 'discovery')) return;
+    if (!waveEnabled) return;
     const pointerMove = event => {
-      if (event.pointerType !== 'touch') waveTrackRef.current(event.clientX, event.clientY, event.pointerId);
+      if (event.pointerType !== 'touch') waveTrackRef.current(event.clientX, event.clientY, event.pointerId, event.timeStamp);
     };
-    const touchMove = event => {
-      for (const touch of event.changedTouches) waveTrackRef.current(touch.clientX, touch.clientY, `touch-${touch.identifier}`);
+    const trackTouch = event => {
+      for (const touch of event.changedTouches) waveTrackRef.current(touch.clientX, touch.clientY, `touch-${touch.identifier}`, event.timeStamp);
+    };
+    const endTouch = event => {
+      for (const touch of event.changedTouches) {
+        if (galleryWave.current.id === `touch-${touch.identifier}`) galleryWave.current = {};
+      }
     };
     window.addEventListener('pointermove', pointerMove);
-    window.addEventListener('touchmove', touchMove, { passive: true });
+    window.addEventListener('touchstart', trackTouch, { passive: true });
+    window.addEventListener('touchmove', trackTouch, { passive: true });
+    window.addEventListener('touchend', endTouch);
+    window.addEventListener('touchcancel', endTouch);
     return () => {
       window.removeEventListener('pointermove', pointerMove);
-      window.removeEventListener('touchmove', touchMove);
+      window.removeEventListener('touchstart', trackTouch);
+      window.removeEventListener('touchmove', trackTouch);
+      window.removeEventListener('touchend', endTouch);
+      window.removeEventListener('touchcancel', endTouch);
+      galleryWave.current = {};
     };
-  }, [scene, settingsOpen]);
+  }, [waveEnabled]);
 
   return <main id="installation" className={`installation${settings.reducedMotion ? ' manual-reduced-motion' : ''}`} data-scene={scene} data-landing={landing || undefined} style={{ '--scene-dim': settings.brightness }}>
-    <FlightCanvas butterflies={butterflies} settings={settings} inert={settingsOpen} active={!settingsOpen && (scene === 'ambient' || scene === 'gallery' || scene === 'discovery' || scene === 'about')} gallery={scene === 'gallery' ? galleryViewport : null} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} swipeInput={swipeInput} landingSlots={landingSlots} onArrange={arrange} onSettleTile={settleTile} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
+    <FlightCanvas butterflies={butterflies} settings={settings} inert={settingsOpen} active={!settingsOpen && (scene === 'ambient' || scene === 'gallery' || scene === 'discovery' || scene === 'about')} gallery={scene === 'gallery' ? galleryViewport : null} explorable={scene === 'ambient'} scatterOrigins={scene === 'discovery' || scene === 'about' ? scatterOrigins : null} waveStroke={scene === 'discovery' ? waveStroke : null} landingSlots={landingSlots} onArrange={arrange} onSettleTile={settleTile} onLanded={landed} onActivity={resetIdle} onExplore={explore} error={error} />
     {scene === 'gallery' && <section id="gallery" className={`scene gallery${landing ? ` landing-${landing}` : ''}`} inert={settingsOpen} aria-label="Butterfly collection" onClickCapture={event => {
       if (performance.now() < gatheringUntil.current) {
         event.preventDefault();
@@ -515,7 +493,7 @@ export default function App() {
       <div className="gallery-footer discovery-footer">
         <button id="discoveryBack" className="gallery-home" type="button" aria-label="Back to aligned butterflies" onClick={gather}><BackIcon /></button>
         <div className="gallery-instructions">
-          <span>Wave to Play and Discover <HintIcon name="wave" /></span>
+          <span>Make one wide sweep for the next fact <HintIcon name="wave" /></span>
         </div>
         <button id="discoveryAbout" className="gallery-about" type="button" aria-label="About" onClick={startAbout}><AboutMark /></button>
       </div>

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { advanceFlyer, advanceGalleryRest, applyWind, createFlightProfile, DEPTH_NEAR, gatheringSpots, reactToSwipe, repelFromPointer, scatterFlyers, startleAt, sweepFlyers, updateChases } from './flightModel.js';
+import { advanceFlyer, advanceGalleryRest, advanceRoosts, applyWind, createFlightProfile, DEPTH_NEAR, gatheringSpots, reactToSwipe, repelFromPointer, scatterFlyers, startleAt, sweepFlyers, updateChases } from './flightModel.js';
 
 function seededRandom(seed) {
   return () => {
@@ -1135,14 +1135,18 @@ test('touching a resting butterfly startles it without disturbing one farther aw
 
 test('an Explore butterfly eases into a fixed tilt and breathes on its tile', () => {
   const tile = makeFlyer();
+  const slowTile = makeFlyer();
   const random = () => .2;
   const perch = advanceGalleryRest(tile, frame({ time: 1000, random }));
+  const slowPerch = advanceGalleryRest(slowTile, frame({ time: 1000, random }));
   assert.deepEqual([tile.leftFold, tile.rightFold, tile.flatShade, tile.renderedPitch], [0, 0, 1, 0]);
   const folds = [];
   for (let i = 1; i <= 300; i++) {
     const step = frame({ time: 1000 + i * 1000 / 60, elapsed: 1 / 60, random });
     advanceGalleryRest(tile, step, perch);
+    advanceGalleryRest(slowTile, { ...step, breathingSpeed: .5 }, slowPerch);
     folds.push(tile.leftFold);
+    if (i % 2 === 0) assert.ok(Math.abs(slowTile.leftFold - folds[i / 2 - 1]) < 1e-9);
     assert.deepEqual([tile.x, tile.y], [.5, .5]);
     assert.deepEqual([tile.sweep, tile.renderedBank], [0, 0]);
     if (i > 100) assert.equal(tile.renderedPitch, 14);
@@ -1235,6 +1239,83 @@ function flyRestingPond(seconds, onFrame, { fps = 30, seed = 21, extra = {}, cou
   }
   return flyers;
 }
+
+function createRoostTest() {
+  const flyers = Array.from({ length: 20 }, (_, index) => makeFlyer({
+    id: `roost-${index}`,
+    x: .15 + index % 5 * .14,
+    y: .2 + Math.floor(index / 5) * .14,
+    restIn: 100
+  }, 200 + index));
+  const step = frame({ time: 0, elapsed: .02, seconds: 0, width: 1920, height: 1080,
+    layered: true, resting: true, roosting: true, random: seededRandom(17) });
+  const state = { nextAt: 0, site: 0 };
+  advanceRoosts(flyers, step, state);
+  const members = flyers.filter(flyer => flyer.perch?.roost);
+  function advanceTo(time) {
+    while (step.time < time) {
+      step.time += step.elapsed * 1000;
+      step.seconds = step.time / 1000;
+      for (const flyer of flyers) advanceFlyer(flyer, flyers, step);
+    }
+  }
+  return { flyers, members, step, state, advanceTo };
+}
+
+test('monarchs breathe their wings in a tight cluster, flash them in order, and burst away', () => {
+  const { flyers, members, advanceTo } = createRoostTest();
+  assert.ok(members.length >= 3 && members.length < flyers.length);
+  advanceTo(4500);
+  const breaths = members.map(() => []);
+  for (let time = 4500; time <= 6100; time += 40) {
+    advanceTo(time);
+    members.forEach((flyer, index) => breaths[index].push([flyer.leftFold, flyer.rightFold]));
+  }
+  const peaks = new Set();
+  for (const samples of breaths) {
+    const left = samples.map(([fold]) => fold);
+    const right = samples.map(([, fold]) => fold);
+    for (const folds of [left, right]) {
+      assert.ok(Math.min(...folds) > .8, 'resting wings stay mostly folded');
+      assert.ok(Math.max(...folds) - Math.min(...folds) > .14, 'each wing visibly breathes');
+    }
+    peaks.add(left.indexOf(Math.min(...left)));
+  }
+  assert.ok(peaks.size > 1, 'resting butterflies breathe at different times');
+  for (const flyer of members) {
+    assert.equal(flyer.perch.phase, 'rest');
+    assert.ok(Math.hypot((flyer.x - .27) * 1920, (flyer.y - .37) * 1080) < 100);
+  }
+  members.sort((a, b) => a.perch.roost.delay - b.perch.roost.delay);
+  const [first] = members;
+  const last = members.at(-1);
+  const { cueAt } = first.perch.roost.group;
+  advanceTo(cueAt + 155);
+  assert.ok(first.leftFold < .4 && last.leftFold > .8);
+  advanceTo(cueAt + 370);
+  assert.equal(first.perch, null);
+  assert.ok(first.burst && first.vy < 0);
+  assert.equal(last.perch.phase, 'rest');
+  advanceTo(cueAt + 1040);
+  assert.ok(members.every(flyer => !flyer.perch));
+});
+
+test('a tap cues the roost and switching modes clears its remaining perches', () => {
+  const { flyers, members, step, state, advanceTo } = createRoostTest();
+  advanceTo(5700);
+  const tapped = members[0];
+  assert.equal(startleAt(flyers, { x: tapped.x * step.width, y: tapped.y * step.height }, step), tapped);
+  assert.equal(tapped.perch.roost.group.cueAt, step.time);
+  advanceTo(5750);
+  assert.equal(tapped.perch, null);
+  assert.ok(members.some(flyer => flyer.perch?.roost));
+
+  step.roosting = false;
+  advanceRoosts(flyers, step, state);
+  advanceTo(5800);
+  assert.equal(state.nextAt, 0);
+  assert.ok(members.every(flyer => !flyer.perch));
+});
 
 // Butterflies spend much of their day perched; the pond should never all flap at once.
 test('some butterflies rest while others fly, and who is resting keeps changing', () => {
