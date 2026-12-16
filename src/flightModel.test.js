@@ -1141,7 +1141,7 @@ test('an Explore butterfly eases into a fixed tilt and breathes on its tile', ()
   const slowPerch = advanceGalleryRest(slowTile, frame({ time: 1000, random }));
   assert.deepEqual([tile.leftFold, tile.rightFold, tile.flatShade, tile.renderedPitch], [0, 0, 1, 0]);
   const folds = [];
-  for (let i = 1; i <= 300; i++) {
+  for (let i = 1; i <= 1200; i++) {
     const step = frame({ time: 1000 + i * 1000 / 60, elapsed: 1 / 60, random });
     advanceGalleryRest(tile, step, perch);
     advanceGalleryRest(slowTile, { ...step, breathingSpeed: .5 }, slowPerch);
@@ -1154,8 +1154,53 @@ test('an Explore butterfly eases into a fixed tilt and breathes on its tile', ()
   assert.ok(Math.max(...folds) < .8);
   assert.ok(Math.min(...folds.slice(100)) < .25);
   assert.ok(folds.slice(1).every((fold, i) => Math.abs(fold - folds[i]) < .025));
-  assert.ok(folds.slice(100).some((fold, i, late) => fold < .25 && fold === late[i + 12]), 'the open pose pauses');
+  assert.ok(folds.slice(100).some((fold, i, late) => fold < .25 && fold === late[i + 6]), 'the open pose can pause briefly');
   assert.equal(tile.flatShade, 0);
+});
+
+test('aligned butterflies have independent, irregular breathing rhythms without abrupt wing movement', () => {
+  const tiles = Array.from({ length: 8 }, (_, index) => {
+    const flyer = makeFlyer({ phase: 0 });
+    const random = seededRandom(index + 1);
+    return { flyer, random, perch: advanceGalleryRest(flyer, frame({ time: 0, random })), peaks: [], falling: false };
+  });
+  const spreads = [];
+  const openingTimes = [];
+  for (let i = 1; i <= 10800; i++) {
+    const time = i * 1000 / 60;
+    for (const tile of tiles) {
+      const previous = tile.flyer.leftFold;
+      const previousRight = tile.flyer.rightFold;
+      advanceGalleryRest(tile.flyer, frame({ time, elapsed: 1 / 60, random: tile.random }), tile.perch);
+      const delta = tile.flyer.leftFold - previous;
+      assert.ok(Math.abs(delta) < .1, 'even the quickest breaths move smoothly between frames');
+      assert.ok(Math.abs(tile.flyer.rightFold - previousRight) < .1, 'the trailing wing also stays smooth');
+      if (!tile.falling && delta < 0) tile.opening = { time, fold: previous };
+      if (time > 15000 && tile.falling && delta >= 0 && tile.opening.fold - tile.flyer.leftFold > .2) {
+        openingTimes.push(time - tile.opening.time);
+      }
+      if (time > 15000 && tile.falling && delta >= 0) tile.peaks.push(time);
+      tile.falling = delta < 0;
+      assert.deepEqual([tile.flyer.x, tile.flyer.y], [.5, .5]);
+    }
+    if (time > 15000) {
+      const folds = tiles.map(tile => tile.flyer.leftFold);
+      spreads.push(Math.max(...folds) - Math.min(...folds));
+    }
+  }
+  const allIntervals = [];
+  for (const tile of tiles) {
+    const intervals = tile.peaks.slice(1).map((peak, index) => peak - tile.peaks[index]);
+    allIntervals.push(...intervals);
+    assert.ok(intervals.length >= 4, 'each butterfly continues breathing');
+    assert.ok(Math.max(...intervals) - Math.min(...intervals) > 1000, 'successive breaths vary visibly in timing');
+  }
+  assert.ok(Math.max(...allIntervals) - Math.min(...allIntervals) > 4000, 'the group has a broad range of breathing tempos');
+  assert.ok(allIntervals.some(interval => interval < 4000), 'some breaths happen in quick succession');
+  assert.ok(allIntervals.some(interval => interval > 14000), 'some butterflies take long irregular rests');
+  assert.ok(Math.max(...openingTimes) / Math.min(...openingTimes) > 12, 'active wing movements vary more than twelvefold in pace');
+  assert.ok(spreads.filter(spread => spread > .3).length > spreads.length * .7,
+    'butterflies spend most of their time in visibly different wing poses');
 });
 
 test('the first dart follows a horizontal swipe and butterflies farther from the hand wait longer', () => {

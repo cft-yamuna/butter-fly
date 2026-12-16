@@ -1558,9 +1558,21 @@ function touchDown(flyer, frame, random) {
 // The next breath: shallow or deep, never quite the same as the last.
 function nextBreath(flyer, perch, start, random) {
   if (perch.gallery) {
-    const deep = random() < .45;
-    const open = deep ? range(random, .12, .25) : range(random, .31, .46);
-    return { start, length: range(random, 2250, 3150), depth: perch.closed - open };
+    const quick = random() < .35;
+    const depth = random() < .6 ? perch.closed - range(random, .02, .2) : range(random, .04, .18);
+    const wait = quick ? range(random, 0, 180) : range(random, 0, 1800);
+    const opening = quick ? range(random, 450, 850) : range(random, 900, 2000);
+    const hold = quick ? range(random, 40, 160) : range(random, 100, 1500);
+    const closing = quick ? range(random, 500, 950) : range(random, 800, 2300);
+    const pause = quick ? range(random, 260, 500) : range(random, 400, 1800);
+    const length = wait + opening + hold + closing + pause;
+    // Sample a fresh tempo for every breath, from lingering openings to quick flutters.
+    const tempo = .2 * 16 ** random();
+    return {
+      start, length: length / tempo, depth, lag: range(random, 45, 240) / tempo,
+      beginAt: wait / length, openAt: (wait + opening) / length,
+      closeAt: (wait + opening + hold) / length, closedAt: (length - pause) / length
+    };
   }
   if (perch.roost) return { start, length: range(random, 1750, 2600), depth: range(random, .24, .4) };
   const deep = random() < DEEP_CHANCE[flyer.bask ? 'basker' : 'closer'];
@@ -1584,7 +1596,7 @@ function breathAt(perch, time) {
   const breath = perch.breath;
   const t = clamp((time - breath.start) / breath.length, 0, 1);
   if (perch.gallery) {
-    const open = smoothstep(0, .4, t) * (1 - smoothstep(.49, .91, t));
+    const open = smoothstep(breath.beginAt, breath.openAt, t) * (1 - smoothstep(breath.closeAt, breath.closedAt, t));
     return perch.closed - breath.depth * open;
   }
   return perch.closed - breath.depth * (.5 - .5 * Math.cos(TAU * t));
@@ -1604,7 +1616,7 @@ function rest(flyer, frame, elapsed, random, perch = flyer.perch) {
   const seconds = frame.seconds || frame.time / 1000;
   let fold = breathe(flyer, perch, frame.time, random);
   // The right wing follows slightly behind the left.
-  const lag = REST_LAG * (1 + .5 * Math.sin((flyer.phase || 0) * 3));
+  const lag = perch.gallery ? perch.breath.lag : REST_LAG * (1 + .5 * Math.sin((flyer.phase || 0) * 3));
   let rightFold = breathAt(perch, frame.time - lag);
   if (perch.roost) {
     fold = flashFold(perch, frame.time, fold);
@@ -1633,21 +1645,22 @@ function rest(flyer, frame, elapsed, random, perch = flyer.perch) {
   flyer.iy = 0;
 }
 
-// Explore uses a relaxed V, with a pause after the wings open and before the next breath.
+// Explore uses a relaxed V, with independent tempos and irregular pauses between breaths.
 export function advanceGalleryRest(flyer, frame, perch) {
   const random = frame.random || Math.random;
   if (!perch) {
     perch = {
       restStart: frame.time,
       motionAge: 0,
+      pace: range(random, .36, .66),
       gallery: true,
       closed: clamp((flyer.restClosed ?? 1.15) * .64, .60, .76) * range(random, .95, 1.05),
       touch: { left: 0, right: 0, sweep: 0, abdomen: ABDOMEN_BEND, pitch: 0, bank: 0, depth: 0 }
     };
     perch.breath = nextBreath(flyer, perch, frame.time, random);
+    perch.breath.start -= perch.breath.length * random();
   } else {
-    const pace = .44 + .07 * (.5 + .5 * Math.sin(flyer.phase || 0));
-    perch.motionAge += frame.elapsed * 1000 * pace * (frame.breathingSpeed ?? 1);
+    perch.motionAge += frame.elapsed * 1000 * perch.pace * (frame.breathingSpeed ?? 1);
   }
   // Use the same breath shape at a slower tempo, including the initial fold.
   const time = perch.restStart + perch.motionAge;
